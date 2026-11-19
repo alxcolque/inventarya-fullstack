@@ -16,7 +16,9 @@ class CheckRole
      */
     public function handle(Request $request, Closure $next, string $rolesOrAbilities): Response
     {
-        $items = explode('-', $rolesOrAbilities);
+        $items = str_contains($rolesOrAbilities, ':')
+            ? explode('|', $rolesOrAbilities)
+            : explode('-', $rolesOrAbilities);
         $user = $request->user();
 
         if (!$user) {

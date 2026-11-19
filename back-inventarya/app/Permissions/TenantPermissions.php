@@ -54,6 +54,7 @@ class TenantPermissions
             'inventory:view',
             'inventory:view-all',
             'inventory:manage',
+            'inventory:return-to-warehouse',
 
             // Sales & POS
             'sales:view',

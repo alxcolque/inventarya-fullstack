@@ -229,6 +229,8 @@ Route::middleware([
             /* STOCK MOVEMENTS / TRASLADOS Y GUÍAS */
             Route::get('/stock-movements', [StockMovementController::class, 'index']);
             Route::post('/stock-movements', [StockMovementController::class, 'store']);
+            Route::post('/stock-movements/store-to-warehouse', [StockMovementController::class, 'storeToWarehouse'])
+                ->middleware([CheckRole::class.':inventory:return-to-warehouse']);
             Route::get('/stock-movements/{id}', [StockMovementController::class, 'show']);
             Route::post('/stock-movements/{id}/return', [StockMovementController::class, 'returnMovement']);
             Route::post('/stock-movements/{id}/receive', [StockMovementController::class, 'receiveMovement']);

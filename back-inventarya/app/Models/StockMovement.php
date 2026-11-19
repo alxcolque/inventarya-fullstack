@@ -12,10 +12,15 @@ class StockMovement extends Model
 {
     use HasFactory, HasUuids;
 
+    public const TYPE_WAREHOUSE_TO_STORE = 'WAREHOUSE_TO_STORE';
+    public const TYPE_STORE_TO_WAREHOUSE = 'STORE_TO_WAREHOUSE';
+
     protected $table = 'stock_movements';
 
     protected $fillable = [
+        'movement_type',
         'source_warehouse_id',
+        'source_store_id',
         'destination_store_id',
         'user_id',
         'document_type',
@@ -30,6 +35,14 @@ class StockMovement extends Model
         'shipped_at' => 'datetime',
         'received_at' => 'datetime',
     ];
+
+    /**
+     * Sucursal de origen en devoluciones al almacén.
+     */
+    public function sourceStore(): BelongsTo
+    {
+        return $this->belongsTo(Store::class, 'source_store_id');
+    }
 
     /**
      * Tienda de destino del traslado.

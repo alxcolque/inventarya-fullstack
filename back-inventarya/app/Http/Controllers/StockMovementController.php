@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class StockMovementController extends Controller
 {
@@ -29,20 +30,29 @@ class StockMovementController extends Controller
     {
         $status = $request->get('status');
         $storeId = $request->get('store_id');
+        $movementType = $request->get('movement_type');
         $search = $request->get('search');
 
         $query = StockMovement::with([
+            'sourceStore',
             'destinationStore',
             'user:id,name,email',
             'items.product.category',
-        ])->orderBy('id', 'desc');
+        ])->orderBy('created_at', 'desc')->orderBy('id', 'desc');
 
         if ($status) {
             $query->where('status', $status);
         }
 
+        if ($movementType) {
+            $query->where('movement_type', $movementType);
+        }
+
         if ($storeId) {
-            $query->where('destination_store_id', $storeId);
+            $query->where(function ($q) use ($storeId) {
+                $q->where('destination_store_id', $storeId)
+                    ->orWhere('source_store_id', $storeId);
+            });
         }
 
         if ($search) {
@@ -50,6 +60,9 @@ class StockMovementController extends Controller
                 $q->where('document_number', 'like', '%'.$search.'%')
                     ->orWhere('notes', 'like', '%'.$search.'%')
                     ->orWhereHas('destinationStore', function ($sq) use ($search) {
+                        $sq->where('name', 'like', '%'.$search.'%');
+                    })
+                    ->orWhereHas('sourceStore', function ($sq) use ($search) {
                         $sq->where('name', 'like', '%'.$search.'%');
                     });
             });
@@ -70,6 +83,7 @@ class StockMovementController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
+            'source_store_id' => 'prohibited',
             'destination_store_id' => 'required|exists:stores,id',
             'notes' => 'nullable|string|max:1000',
             'document_type' => 'nullable|string|max:50',
@@ -83,6 +97,7 @@ class StockMovementController extends Controller
             'items.*.unit' => 'nullable|string|max:100',
             'items.*.min_stock' => 'nullable|numeric|min:0',
         ], [
+            'source_store_id.prohibited' => 'No se permiten traslados entre sucursales. El origen siempre es el almacén central.',
             'destination_store_id.required' => 'Debes seleccionar la tienda de destino.',
             'destination_store_id.exists' => 'La tienda de destino seleccionada no existe.',
             'items.required' => 'El carrito no contiene productos.',
@@ -101,26 +116,16 @@ class StockMovementController extends Controller
             $directToStore = $request->boolean('direct_to_store');
 
             $movement = DB::transaction(function () use ($request, $directToStore) {
-                // 1. Validar que todos los productos cuenten con stock suficiente en almacén
+                // 1. Validar con lockForUpdate que todos los productos cuenten con stock suficiente en almacén
+                $resolvedItems = [];
+                $requestedByWarehouseId = [];
+
                 foreach ($request->items as $item) {
-                    $whItem = null;
-                    if (! empty($item['inventory_id'])) {
-                        $whItem = InventoryWarehouse::find($item['inventory_id']);
-                    }
-
-                    $requestedUnit = trim((string) ($item['unit'] ?? ''));
-
-                    if (! $whItem && ! empty($requestedUnit)) {
-                        $whItem = InventoryWarehouse::where('product_id', $item['product_id'])
-                            ->whereRaw('LOWER(TRIM(unit)) = ?', [mb_strtolower($requestedUnit)])
-                            ->first();
-                    }
-
-                    if (! $whItem) {
-                        $whItem = InventoryWarehouse::where('product_id', $item['product_id'])
-                            ->orderByDesc('stock_quantity')
-                            ->first();
-                    }
+                    $whItem = $this->resolveLockedWarehouseItem(
+                        $item['product_id'],
+                        $item['inventory_id'] ?? null,
+                        $item['unit'] ?? null
+                    );
 
                     $product = Product::find($item['product_id']);
                     $productName = $product ? $product->name : ('Producto #'.$item['product_id']);
@@ -131,30 +136,25 @@ class StockMovementController extends Controller
 
                     $warehouseUnit = trim((string) ($whItem->unit ?? ''));
                     $requestedQty = (float) $item['quantity'];
+                    $alreadyRequested = $requestedByWarehouseId[$whItem->id] ?? 0.0;
+                    $totalRequested = $alreadyRequested + $requestedQty;
 
-                    if ($whItem->stock_quantity < $requestedQty) {
-                        throw new \Exception("Stock insuficiente en almacén para '{$productName}'. Stock actual: {$whItem->stock_quantity} {$warehouseUnit}, Cantidad solicitada: {$requestedQty}.");
+                    if ((float) $whItem->stock_quantity < $totalRequested) {
+                        throw new \Exception("Stock insuficiente en almacén para '{$productName}'. Stock actual: {$whItem->stock_quantity} {$warehouseUnit}, Cantidad solicitada: {$totalRequested}.");
                     }
+
+                    $requestedByWarehouseId[$whItem->id] = $totalRequested;
+                    $resolvedItems[] = ['item' => $item, 'whItem' => $whItem];
                 }
 
                 // 2. Generar correlativo único de Guía de Remisión (ej: GR-202609-0001)
-                $prefix = 'GR-'.date('Ym').'-';
-                $lastMovement = StockMovement::where('document_number', 'like', $prefix.'%')
-                    ->orderBy('id', 'desc')
-                    ->first();
-
-                $nextNumber = 1;
-                if ($lastMovement) {
-                    $lastPart = substr($lastMovement->document_number, strlen($prefix));
-                    if (is_numeric($lastPart)) {
-                        $nextNumber = ((int) $lastPart) + 1;
-                    }
-                }
-                $documentNumber = $prefix.str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
+                $documentNumber = $this->nextDocumentNumber('GR-');
 
                 // 3. Crear registro cabecera de movimiento
                 $movement = StockMovement::create([
+                    'movement_type' => StockMovement::TYPE_WAREHOUSE_TO_STORE,
                     'source_warehouse_id' => null,
+                    'source_store_id' => null,
                     'destination_store_id' => $request->destination_store_id,
                     'user_id' => $request->user()->id ?? auth()->id() ?? 1,
                     'document_type' => $request->document_type ?? 'Guía de Remisión',
@@ -166,25 +166,10 @@ class StockMovementController extends Controller
                 ]);
 
                 // 4. Registrar items, descontar del almacén y si es directo, ingresar a tienda
-                foreach ($request->items as $item) {
-                    $whItem = null;
-                    if (! empty($item['inventory_id'])) {
-                        $whItem = InventoryWarehouse::find($item['inventory_id']);
-                    }
-
+                foreach ($resolvedItems as $entry) {
+                    $item = $entry['item'];
+                    $whItem = $entry['whItem'];
                     $requestedUnit = trim((string) ($item['unit'] ?? ''));
-
-                    if (! $whItem && ! empty($requestedUnit)) {
-                        $whItem = InventoryWarehouse::where('product_id', $item['product_id'])
-                            ->whereRaw('LOWER(TRIM(unit)) = ?', [mb_strtolower($requestedUnit)])
-                            ->first();
-                    }
-
-                    if (! $whItem) {
-                        $whItem = InventoryWarehouse::where('product_id', $item['product_id'])
-                            ->orderByDesc('stock_quantity')
-                            ->first();
-                    }
 
                     $costPrice = isset($item['cost_price']) && is_numeric($item['cost_price'])
                         ? (float) $item['cost_price']
@@ -219,11 +204,12 @@ class StockMovementController extends Controller
                     // Restar stock del almacén central
                     if ($whItem) {
                         $decrementQty = (float) $item['quantity'];
-                        if ($decrementQty >= $whItem->stock_quantity) {
+                        if ($decrementQty >= (float) $whItem->stock_quantity) {
                             $whItem->update(['stock_quantity' => 0]);
                         } else {
                             $whItem->decrement('stock_quantity', $decrementQty);
                         }
+                        $whItem->refresh();
                     }
 
                     // Si es directo a la tienda, registrar directamente en inventory_stores
@@ -231,6 +217,7 @@ class StockMovementController extends Controller
                         $invStore = InventoryStore::where('product_id', $item['product_id'])
                             ->where('store_id', $request->destination_store_id)
                             ->whereRaw('LOWER(TRIM(unit)) = ?', [mb_strtolower($unit)])
+                            ->lockForUpdate()
                             ->first();
 
                         if ($invStore) {
@@ -295,6 +282,7 @@ class StockMovementController extends Controller
     public function show(string $id): JsonResponse
     {
         $movement = StockMovement::with([
+            'sourceStore',
             'destinationStore',
             'user:id,name,email',
             'items.product.category',
@@ -317,40 +305,47 @@ class StockMovementController extends Controller
      */
     public function returnMovement(Request $request, string $id): JsonResponse
     {
-        $movement = StockMovement::with('items.product')->find($id);
-
-        if (! $movement) {
-            return response()->json(['message' => 'Movimiento de stock no encontrado'], 404);
-        }
-
-        if ($movement->status === 'returned') {
-            return response()->json(['message' => 'Este envío ya fue devuelto al almacén previamente.'], 400);
-        }
-
-        if ($movement->status === 'completed') {
-            return response()->json(['message' => 'No se puede retornar un envío que ya fue completado y recibido por la tienda.'], 400);
-        }
-
         try {
-            DB::transaction(function () use ($movement, $request) {
+            $movement = DB::transaction(function () use ($request, $id) {
+                $movement = StockMovement::with('items.product')->lockForUpdate()->find($id);
+
+                if (! $movement) {
+                    throw new \RuntimeException('Movimiento de stock no encontrado', 404);
+                }
+
+                if ($movement->movement_type === StockMovement::TYPE_STORE_TO_WAREHOUSE) {
+                    throw new \RuntimeException('No se puede revertir una devolución de sucursal mediante este flujo.', 400);
+                }
+
+                if ($movement->status === 'returned') {
+                    throw new \RuntimeException('Este envío ya fue devuelto al almacén previamente.', 400);
+                }
+
+                if ($movement->status === 'completed') {
+                    throw new \RuntimeException('No se puede retornar un envío que ya fue completado y recibido por la tienda.', 400);
+                }
+
                 // Reintegrar productos a inventory_warehouses
                 foreach ($movement->items as $item) {
                     $itemUnit = trim((string) ($item->unit ?: 'Unidad'));
-                    $whItem = InventoryWarehouse::where('product_id', $item->product_id)
-                        ->whereRaw('LOWER(TRIM(unit)) = ?', [mb_strtolower($itemUnit)])
-                        ->first()
-                        ?? InventoryWarehouse::where('product_id', $item->product_id)->first();
+                    $whItem = $this->resolveLockedWarehouseForReturn(
+                        $item->product_id,
+                        $itemUnit,
+                        $item->expiration_date
+                    );
 
                     if ($whItem) {
                         $whItem->increment('stock_quantity', (float) $item->quantity);
                     } else {
-                        // Si por algún motivo el registro de almacén fue eliminado, se recrea
                         InventoryWarehouse::create([
                             'product_id' => $item->product_id,
                             'quantity' => (float) $item->quantity,
                             'stock_quantity' => (float) $item->quantity,
                             'price' => (float) $item->cost_price,
+                            'sale_price' => (float) ($item->sale_price ?? 0),
                             'unit' => $itemUnit,
+                            'min_stock' => (float) ($item->min_stock ?? 0),
+                            'expiration_date' => $item->expiration_date,
                             'restock_date' => now(),
                         ]);
                     }
@@ -363,15 +358,21 @@ class StockMovementController extends Controller
                     'status' => 'returned',
                     'notes' => $updatedNotes,
                 ]);
+
+                return $movement;
             });
 
-            $movement->load(['destinationStore', 'user', 'items.product']);
+            $movement->load(['sourceStore', 'destinationStore', 'user', 'items.product']);
             $this->notifyTransferStatus($movement, false);
 
             return response()->json([
                 'message' => 'Envío retornado y cantidades devueltas al almacén correctamente.',
                 'movement' => $movement,
             ]);
+        } catch (\RuntimeException $e) {
+            $status = in_array($e->getCode(), [400, 404], true) ? $e->getCode() : 400;
+
+            return response()->json(['message' => $e->getMessage()], $status);
         } catch (\Exception $e) {
             return response()->json([
                 'message' => 'Error al procesar la devolución al almacén: '.$e->getMessage(),
@@ -385,27 +386,32 @@ class StockMovementController extends Controller
      */
     public function receiveMovement(string $id): JsonResponse
     {
-        $movement = StockMovement::with('items.product')->find($id);
-
-        if (! $movement) {
-            return response()->json(['message' => 'Movimiento de stock no encontrado'], 404);
-        }
-
-        if ($movement->status === 'completed') {
-            return response()->json(['message' => 'Este envío ya ha sido recibido y completado.'], 400);
-        }
-
-        if ($movement->status === 'returned' || $movement->status === 'cancelled') {
-            return response()->json(['message' => 'No se puede recibir un envío cancelado o devuelto.'], 400);
-        }
-
         try {
-            DB::transaction(function () use ($movement) {
+            $movement = DB::transaction(function () use ($id) {
+                $movement = StockMovement::with('items.product')->lockForUpdate()->find($id);
+
+                if (! $movement) {
+                    throw new \RuntimeException('Movimiento de stock no encontrado', 404);
+                }
+
+                if ($movement->movement_type === StockMovement::TYPE_STORE_TO_WAREHOUSE) {
+                    throw new \RuntimeException('Una devolución de sucursal no requiere recepción en tienda.', 400);
+                }
+
+                if ($movement->status === 'completed') {
+                    throw new \RuntimeException('Este envío ya ha sido recibido y completado.', 400);
+                }
+
+                if ($movement->status === 'returned' || $movement->status === 'cancelled') {
+                    throw new \RuntimeException('No se puede recibir un envío cancelado o devuelto.', 400);
+                }
+
                 foreach ($movement->items as $item) {
                     $itemUnit = trim((string) ($item->unit ?: 'Unidad'));
                     $invStore = InventoryStore::where('product_id', $item->product_id)
                         ->where('store_id', $movement->destination_store_id)
                         ->whereRaw('LOWER(TRIM(unit)) = ?', [mb_strtolower($itemUnit)])
+                        ->lockForUpdate()
                         ->first();
 
                     if ($invStore) {
@@ -443,20 +449,236 @@ class StockMovementController extends Controller
                     'status' => 'completed',
                     'received_at' => now(),
                 ]);
+
+                return $movement;
             });
 
-            $movement->load(['destinationStore', 'user', 'items.product']);
+            $movement->load(['sourceStore', 'destinationStore', 'user', 'items.product']);
             $this->notifyTransferStatus($movement, true);
 
             return response()->json([
                 'message' => 'Envío recibido con éxito. Stock ingresado a la tienda destino.',
                 'movement' => $movement,
             ]);
+        } catch (\RuntimeException $e) {
+            $status = in_array($e->getCode(), [400, 404], true) ? $e->getCode() : 400;
+
+            return response()->json(['message' => $e->getMessage()], $status);
         } catch (\Exception $e) {
             return response()->json([
                 'message' => 'Error al recibir el envío: '.$e->getMessage(),
             ], 400);
         }
+    }
+
+    /**
+     * Devolución explícita de stock desde una sucursal hacia el almacén central (STORE_TO_WAREHOUSE).
+     */
+    public function storeToWarehouse(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'destination_store_id' => 'prohibited',
+            'source_store_id' => 'required|uuid|exists:stores,id',
+            'notes' => 'nullable|string|max:1000',
+            'items' => 'required|array|min:1',
+            'items.*.inventory_store_id' => 'required|uuid|exists:inventory_stores,id',
+            'items.*.quantity' => 'required|numeric|gt:0',
+        ], [
+            'destination_store_id.prohibited' => 'No se permiten traslados entre sucursales. El destino de la devolución siempre es el almacén central.',
+            'source_store_id.required' => 'Debes seleccionar la sucursal origen.',
+            'source_store_id.exists' => 'La sucursal origen seleccionada no existe.',
+            'items.required' => 'Debes incluir al menos un producto para devolver.',
+            'items.min' => 'Debes incluir al menos un producto para devolver.',
+            'items.*.inventory_store_id.required' => 'Cada ítem debe indicar el registro de inventario de sucursal.',
+            'items.*.inventory_store_id.exists' => 'El inventario de sucursal especificado no existe.',
+            'items.*.quantity.gt' => 'La cantidad a devolver debe ser mayor a 0.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $sourceStoreId = (string) $request->input('source_store_id');
+        $rawItems = $request->input('items', []);
+
+        $movement = DB::transaction(function () use ($request, $sourceStoreId, $rawItems) {
+            // Bloqueo determinístico por UUID para prevenir deadlocks y carreras concurrentes
+            $inventoryIds = collect($rawItems)
+                ->pluck('inventory_store_id')
+                ->unique()
+                ->sort()
+                ->values();
+
+            $lockedStores = InventoryStore::whereIn('id', $inventoryIds)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            $requestedTotals = [];
+            foreach ($rawItems as $index => $item) {
+                $invId = (string) $item['inventory_store_id'];
+                /** @var InventoryStore|null $invStore */
+                $invStore = $lockedStores->get($invId);
+
+                if (! $invStore || (string) $invStore->store_id !== $sourceStoreId) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.inventory_store_id" => [
+                            'El registro de inventario no pertenece a la sucursal origen seleccionada.',
+                        ],
+                    ]);
+                }
+
+                $qty = (float) $item['quantity'];
+                $requestedTotals[$invId] = ($requestedTotals[$invId] ?? 0.0) + $qty;
+
+                if ($requestedTotals[$invId] > (float) $invStore->stock_quantity) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.quantity" => [
+                            'Stock insuficiente en la sucursal para realizar la devolución.',
+                        ],
+                    ]);
+                }
+            }
+
+            $documentNumber = $this->nextDocumentNumber('DEV-');
+
+            $movement = StockMovement::create([
+                'movement_type' => StockMovement::TYPE_STORE_TO_WAREHOUSE,
+                'source_warehouse_id' => null,
+                'source_store_id' => $sourceStoreId,
+                'destination_store_id' => null,
+                'user_id' => $request->user()->id ?? auth()->id() ?? 1,
+                'document_type' => 'Devolución a Almacén',
+                'document_number' => $documentNumber,
+                'status' => 'completed',
+                'notes' => $request->input('notes'),
+                'shipped_at' => now(),
+                'received_at' => now(),
+            ]);
+
+            foreach ($rawItems as $item) {
+                $invId = (string) $item['inventory_store_id'];
+                $qty = (float) $item['quantity'];
+                /** @var InventoryStore $invStore */
+                $invStore = $lockedStores->get($invId);
+
+                $unit = trim((string) ($invStore->unit ?: 'Unidad'));
+                $expirationDate = $invStore->expiration_date
+                    ? $invStore->expiration_date->format('Y-m-d')
+                    : null;
+
+                // Disminuir únicamente stock_quantity (quantity conserva el acumulado histórico recibido)
+                $invStore->stock_quantity = max(0, (float) $invStore->stock_quantity - $qty);
+                $invStore->save();
+
+                $whItem = $this->resolveLockedWarehouseForReturn(
+                    (string) $invStore->product_id,
+                    $unit,
+                    $expirationDate
+                );
+
+                if ($whItem) {
+                    $whItem->increment('stock_quantity', $qty);
+                } else {
+                    InventoryWarehouse::create([
+                        'product_id' => $invStore->product_id,
+                        'quantity' => $qty,
+                        'stock_quantity' => $qty,
+                        'price' => (float) ($invStore->price ?? 0),
+                        'sale_price' => (float) ($invStore->sale_price ?? 0),
+                        'unit' => $unit,
+                        'min_stock' => (float) ($invStore->min_stock ?? 0),
+                        'expiration_date' => $expirationDate,
+                        'metadata' => $invStore->metadata,
+                        'restock_date' => now(),
+                    ]);
+                }
+
+                StockMovementItem::create([
+                    'stock_movement_id' => $movement->id,
+                    'product_id' => $invStore->product_id,
+                    'quantity' => $qty,
+                    'cost_price' => (float) ($invStore->price ?? 0),
+                    'sale_price' => (float) ($invStore->sale_price ?? 0),
+                    'unit' => $unit,
+                    'min_stock' => (float) ($invStore->min_stock ?? 0),
+                    'expiration_date' => $expirationDate,
+                ]);
+            }
+
+            return $movement;
+        });
+
+        $movement->load(['sourceStore', 'user:id,name,email', 'items.product.category']);
+
+        return response()->json([
+            'message' => 'Devolución al almacén registrada correctamente. Documento N° '.$movement->document_number,
+            'movement' => $movement,
+        ], 201);
+    }
+
+    private function resolveLockedWarehouseItem(string $productId, ?string $inventoryId, ?string $unit): ?InventoryWarehouse
+    {
+        if (! empty($inventoryId)) {
+            $byId = InventoryWarehouse::where('id', $inventoryId)->lockForUpdate()->first();
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        $requestedUnit = trim((string) ($unit ?? ''));
+        if ($requestedUnit !== '') {
+            $byUnit = InventoryWarehouse::where('product_id', $productId)
+                ->whereRaw('LOWER(TRIM(unit)) = ?', [mb_strtolower($requestedUnit)])
+                ->lockForUpdate()
+                ->first();
+            if ($byUnit) {
+                return $byUnit;
+            }
+        }
+
+        return InventoryWarehouse::where('product_id', $productId)
+            ->orderByDesc('stock_quantity')
+            ->lockForUpdate()
+            ->first();
+    }
+
+    private function resolveLockedWarehouseForReturn(string $productId, string $unit, ?string $expirationDate): ?InventoryWarehouse
+    {
+        $normalizedUnit = mb_strtolower(trim($unit !== '' ? $unit : 'Unidad'));
+
+        $query = InventoryWarehouse::where('product_id', $productId)
+            ->whereRaw('LOWER(TRIM(unit)) = ?', [$normalizedUnit]);
+
+        if (! empty($expirationDate)) {
+            $query->whereDate('expiration_date', $expirationDate);
+        } else {
+            $query->whereNull('expiration_date');
+        }
+
+        return $query->lockForUpdate()->first();
+    }
+
+    private function nextDocumentNumber(string $prefixBase): string
+    {
+        $prefix = $prefixBase.date('Ym').'-';
+        $lastMovement = StockMovement::where('document_number', 'like', $prefix.'%')
+            ->orderBy('document_number', 'desc')
+            ->lockForUpdate()
+            ->first();
+
+        $nextNumber = 1;
+        if ($lastMovement) {
+            $lastPart = substr($lastMovement->document_number, strlen($prefix));
+            if (is_numeric($lastPart)) {
+                $nextNumber = ((int) $lastPart) + 1;
+            }
+        }
+
+        return $prefix.str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
     }
 
     private function notifyTransferStatus(StockMovement $movement, bool $received): void
