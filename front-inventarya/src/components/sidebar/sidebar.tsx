@@ -72,6 +72,29 @@ export const Sidebar = ({
   const isPosActive =
     location.pathname.startsWith("/tienda") || location.pathname.startsWith("/pos");
 
+  const allItemHrefs = links.flatMap((s) => s.items.map((i) => i.href));
+  const checkItemActive = (href: string) => {
+    const currentFull = `${location.pathname}${location.search}`;
+    if (href.includes("?")) {
+      return currentFull === href;
+    }
+    if (location.pathname === href) {
+      return true;
+    }
+    if (href === "/" || href === "/dashboard") {
+      return false;
+    }
+    if (!location.pathname.startsWith(href + "/")) {
+      return false;
+    }
+    return !allItemHrefs.some(
+      (other) =>
+        other !== href &&
+        other.length > href.length &&
+        (location.pathname === other || location.pathname.startsWith(other + "/"))
+    );
+  };
+
   return (
     <aside
       className={`h-[100dvh] max-h-[100dvh] ${
@@ -289,34 +312,39 @@ export const Sidebar = ({
             </div>
           )}
 
-          {/* 2. Módulos y Secciones Estándar */}
-          {links.map((section, idx) => (
-            <React.Fragment key={idx}>
-              {section.section ? (
-                <SidebarMenu title={section.section}>
-                  {section.items.map((item, itemIdx) => (
-                    <SidebarItem
-                      key={itemIdx}
-                      title={item.title}
-                      icon={item.icon}
-                      href={item.href}
-                    />
-                  ))}
-                </SidebarMenu>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  {section.items.map((item, itemIdx) => (
-                    <SidebarItem
-                      key={itemIdx}
-                      title={item.title}
-                      icon={item.icon}
-                      href={item.href}
-                    />
-                  ))}
-                </div>
-              )}
-            </React.Fragment>
-          ))}
+          {/* 2. Módulos y Secciones Estándar (Máximo 2 niveles) */}
+          {links.map((section, idx) => {
+            const hasActiveChild = section.items.some((item) => checkItemActive(item.href));
+            return (
+              <React.Fragment key={idx}>
+                {section.section ? (
+                  <SidebarMenu title={section.section} hasActiveChild={hasActiveChild}>
+                    {section.items.map((item, itemIdx) => (
+                      <SidebarItem
+                        key={itemIdx}
+                        title={item.title}
+                        icon={item.icon}
+                        href={item.href}
+                        isActive={checkItemActive(item.href)}
+                      />
+                    ))}
+                  </SidebarMenu>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {section.items.map((item, itemIdx) => (
+                      <SidebarItem
+                        key={itemIdx}
+                        title={item.title}
+                        icon={item.icon}
+                        href={item.href}
+                        isActive={checkItemActive(item.href)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
         </div>
 
         {/* Sidebar Footer: Desktop Collapse Toggle */}

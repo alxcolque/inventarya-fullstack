@@ -24,7 +24,9 @@ export interface TransferCartItem {
 
 export interface StockMovementRecord {
   id: string | number;
+  movement_type?: "WAREHOUSE_TO_STORE" | "STORE_TO_WAREHOUSE";
   source_warehouse_id?: string | number | null;
+  source_store_id?: string | number | null;
   destination_store_id?: string | number | null;
   user_id: number;
   document_type: string;
@@ -35,6 +37,14 @@ export interface StockMovementRecord {
   received_at?: string | null;
   created_at: string;
   updated_at: string;
+  sourceStore?: {
+    id: string | number;
+    name: string;
+  };
+  source_store?: {
+    id: string | number;
+    name: string;
+  };
   destinationStore?: {
     id: string | number;
     name: string;
@@ -102,6 +112,11 @@ interface StockMovementsActions {
   }) => Promise<StockMovementRecord | null>;
   returnMovement: (id: number | string, reason?: string) => Promise<boolean>;
   receiveMovement: (id: number | string) => Promise<boolean>;
+  returnFromStoreToWarehouse: (payload: {
+    source_store_id: string;
+    notes?: string;
+    items: Array<{ inventory_store_id: string; quantity: number }>;
+  }) => Promise<{ ok: boolean; movement?: StockMovementRecord; errorMessage?: string }>;
 }
 
 // Generador de clave única para cada ítem del carrito (evita colisiones por unidad y por registro de almacén)
@@ -506,6 +521,27 @@ const storeApi: StateCreator<StockMovementsState & StockMovementsActions> = (set
         toast.error(error.response?.data?.message || "Error al confirmar recepción");
       }
       return false;
+    }
+  },
+
+  returnFromStoreToWarehouse: async (payload) => {
+    set({ isLoading: true });
+    try {
+      const response = await tenantApi.post("/stock-movements/store-to-warehouse", payload);
+      const movement = response.data.movement as StockMovementRecord;
+      toast.success(response.data.message || "Devolución al almacén registrada con éxito");
+      set({ isLoading: false });
+      return { ok: true, movement };
+    } catch (error) {
+      set({ isLoading: false });
+      let errorMessage = "Error al registrar la devolución al almacén";
+      if (isAxiosError(error)) {
+        const data = error.response?.data as { message?: string; errors?: Record<string, string[]> } | undefined;
+        const firstFieldError = data?.errors ? Object.values(data.errors).flat()[0] : undefined;
+        errorMessage = firstFieldError || data?.message || errorMessage;
+        toast.error(errorMessage);
+      }
+      return { ok: false, errorMessage };
     }
   },
 });

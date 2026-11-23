@@ -19,6 +19,9 @@ import { ShowCustomers } from '@/modules/tenant/customers/pages/customers/show-c
 import { IndexSuppliers } from '@/modules/tenant/suppliers/pages/suppliers/index-suppliers';
 import { ShowSuppliers } from '@/modules/tenant/suppliers/pages/suppliers/show-suppliers';
 import { IndexInventories } from '@/modules/tenant/inventory/pages/inventories/index-inventories';
+import { PurchasePage } from '@/modules/tenant/inventory/pages/inventories/purchase-page';
+import { DistributePage } from '@/modules/tenant/inventory/pages/inventories/distribute-page';
+import { ReturnToWarehousePage } from '@/modules/tenant/inventory/pages/inventories/return-to-warehouse-page';
 import { IndexLocations } from '@/modules/tenant/inventory/pages/locations/index-locations';
 import { InputForm } from '@/modules/tenant/inventory/pages/inventories/input-form';
 import { KardexProductWarehouse } from '@/modules/tenant/inventory/pages/inventories/kardex-product-warehouse';
@@ -67,10 +70,13 @@ export const tenantRoutes: RouteObject[] = [
           { path: 'suppliers/:id',          element: <ShowSuppliers /> },
 
           // Inventories
-          { path: 'inventories',            element: <IndexInventories /> },
-          { path: 'inventories/input',      element: <InputForm /> },
-          { path: 'inventories/cardex/:id', element: <KardexProduct /> },
-          { path: 'inventories/:slug',      element: <KardexProductWarehouse /> },
+          { path: 'inventories',                        element: <IndexInventories /> },
+          { path: 'inventories/purchase',               element: <PurchasePage /> },
+          { path: 'inventories/distribute',             element: <DistributePage /> },
+          { path: 'inventories/return-to-warehouse',    element: <ReturnToWarehousePage /> },
+          { path: 'inventories/input',                  element: <InputForm /> },
+          { path: 'inventories/cardex/:id',             element: <KardexProduct /> },
+          { path: 'inventories/:slug',                  element: <KardexProductWarehouse /> },
           // Alias for backward compatibility
           { path: 'inventory',              element: <IndexInventories /> },
           { path: 'inventory/input',        element: <InputForm /> },

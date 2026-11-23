@@ -83,36 +83,44 @@ export const ModalMovementsHistory: React.FC<ModalMovementsHistoryProps> = ({
     }
   };
 
-  const getStatusChip = (status: string) => {
-    switch (status) {
+  const getStatusChip = (mov: StockMovementRecord) => {
+    if (mov.movement_type === "STORE_TO_WAREHOUSE") {
+      return (
+        <Chip size="sm" color="secondary" variant="flat" className="font-semibold text-xs">
+          ↩ Devolución al Almacén
+        </Chip>
+      );
+    }
+
+    switch (mov.status) {
       case "in_transit":
         return (
           <Chip size="sm" color="primary" variant="flat" className="font-semibold text-xs">
-            🚚 En Tránsito
+            🚚 Distribución en Tránsito
           </Chip>
         );
       case "completed":
         return (
           <Chip size="sm" color="success" variant="flat" className="font-semibold text-xs">
-            ✓ Recibido / Completado
+            ✓ Recepción en Sucursal
           </Chip>
         );
       case "returned":
         return (
           <Chip size="sm" color="warning" variant="flat" className="font-semibold text-xs">
-            ↩ Devuelto al Almacén
+            ↩ Envío Rechazado / Devuelto
           </Chip>
         );
       case "cancelled":
         return (
           <Chip size="sm" color="danger" variant="flat" className="font-semibold text-xs">
-            ✕ Cancelado
+            ✕ Envío Cancelado
           </Chip>
         );
       default:
         return (
           <Chip size="sm" variant="flat" className="text-xs">
-            {status}
+            {mov.status}
           </Chip>
         );
     }
@@ -174,7 +182,7 @@ export const ModalMovementsHistory: React.FC<ModalMovementsHistoryProps> = ({
                             <span className="font-mono font-bold text-sm text-foreground">
                               {mov.document_number}
                             </span>
-                            {getStatusChip(mov.status)}
+                            {getStatusChip(mov)}
                           </div>
                           <span className="text-[11px] text-default-400">
                             {new Date(mov.shipped_at || mov.created_at).toLocaleString()}
@@ -183,9 +191,15 @@ export const ModalMovementsHistory: React.FC<ModalMovementsHistoryProps> = ({
 
                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center text-xs gap-2">
                           <div className="flex items-center gap-4 flex-wrap text-default-600">
-                            <span>
-                              <b>Destino:</b> {mov.destinationStore?.name || "Tienda #" + mov.destination_store_id}
-                            </span>
+                            {mov.movement_type === "STORE_TO_WAREHOUSE" ? (
+                              <span>
+                                <b>Origen:</b> {mov.sourceStore?.name || mov.source_store?.name || "Sucursal"} → <b>Almacén Central</b>
+                              </span>
+                            ) : (
+                              <span>
+                                <b>Destino:</b> {mov.destinationStore?.name || "Sucursal #" + mov.destination_store_id}
+                              </span>
+                            )}
                             <span>
                               <b>Contenido:</b> {mov.items?.length || 0} productos ({totalUnits} unidades)
                             </span>

@@ -11,6 +11,7 @@ import { applyPrimaryColorTheme } from '@/utils/themeColor';
 import {
   LuLayoutDashboard,
   LuPackage,
+  LuPackagePlus,
   LuWarehouse,
   LuReceipt,
   LuUsers,
@@ -23,6 +24,10 @@ import {
   LuTag,
   LuCreditCard,
   LuBell,
+  LuShoppingCart,
+  LuSend,
+  LuUndo2,
+  LuMonitor,
 } from "react-icons/lu";
 
 interface NavItem {
@@ -63,36 +68,66 @@ export const TenantLayout = ({ children }: { children?: React.ReactNode }) => {
   const brandTitle = systemData?.name || "Inventarya";
   const brandLogo = systemData?.logo || "/favicon.ico";
 
+  const posHref =
+    shops.length === 1
+      ? `/tienda/${shops[0].slug || shops[0].id}`
+      : "/tienda";
+
   const rawSections: NavSection[] = [
     {
-      section: "Operaciones",
+      section: "Panel",
       items: [
         { title: "Panel", icon: <LuLayoutDashboard size={20} />, href: "/dashboard", permission: "dashboard:access" },
-        { title: "Productos Almacén", icon: <LuWarehouse size={20} />, href: "/inventories", permission: "inventory:view" },
-        { title: "Lista Productos", icon: <LuPackage size={20} />, href: "/products", permission: "dashboard:access" },
+      ],
+    },
+    {
+      section: "Almacén e Inventario",
+      items: [
+        { title: "Crear / Importar", icon: <LuPackagePlus size={20} />, href: "/products/create", permission: "products:create" },
+        { title: "Comprar", icon: <LuShoppingCart size={20} />, href: "/inventories/purchase", permission: "inventory:manage" },
+        { title: "Distribuir", icon: <LuSend size={20} />, href: "/inventories/distribute", permission: "inventory:manage" },
+        { title: "Devolver al almacén", icon: <LuUndo2 size={20} />, href: "/inventories/return-to-warehouse", permission: "inventory:return-to-warehouse" },
+        { title: "Inventario", icon: <LuWarehouse size={20} />, href: "/inventories", permission: "inventory:view" },
+      ],
+    },
+    {
+      section: "Gestión de Productos",
+      items: [
+        { title: "Lista de productos", icon: <LuPackage size={20} />, href: "/products", permission: "products:view" },
         { title: "Categorías", icon: <LuFolderTree size={20} />, href: "/categories", permission: "categories:view" },
         { title: "Marcas", icon: <LuTag size={20} />, href: "/brands", permission: "brands:view" },
-        { title: "Ubicaciones", icon: <LuMapPin size={20} />, href: "/locations", permission: "locations:view" },
+      ],
+    },
+    {
+      section: "Ventas",
+      items: [
+        { title: "Punto de Venta", icon: <LuMonitor size={20} />, href: posHref, permission: "pos:access" },
         { title: "Ventas", icon: <LuReceipt size={20} />, href: "/sales", permission: "sales:view" },
+      ],
+    },
+    {
+      section: "Gestión de Personas",
+      items: [
+        { title: "Personal", icon: <LuUsers size={20} />, href: "/users", permission: "users:view" },
         { title: "Clientes", icon: <LuUserCheck size={20} />, href: "/customers", permission: "customers:view" },
         { title: "Proveedores", icon: <LuTruck size={20} />, href: "/suppliers", permission: "suppliers:view" },
-      ]
+      ],
     },
     {
-      section: 'Comunicación',
+      section: "Control",
       items: [
-        { title: 'Notificaciones', icon: <LuBell size={20} />, href: '/notification-management', permission: 'notifications:manage' },
-      ]
+        { title: "Notificaciones", icon: <LuBell size={20} />, href: "/notification-management", permission: "notifications:manage" },
+      ],
     },
     {
-      section: "Administración",
+      section: "Configuración",
       items: [
-        { title: "Tiendas", icon: <LuStore size={20} />, href: "/shops", permission: "stores:view" },
-        { title: "Usuarios", icon: <LuUsers size={20} />, href: "/users", permission: "users:view" },
+        { title: "Sucursales", icon: <LuStore size={20} />, href: "/shops", permission: "stores:view" },
+        { title: "Ubicaciones", icon: <LuMapPin size={20} />, href: "/locations", permission: "locations:view" },
         { title: "Configuración", icon: <LuSettings size={20} />, href: "/settings", permission: "settings:manage" },
         { title: "Mi Plan", icon: <LuCreditCard size={20} />, href: "/my-plan", permission: "settings:manage" },
-      ]
-    }
+      ],
+    },
   ];
 
   const visibleSections = rawSections
@@ -112,11 +147,11 @@ export const TenantLayout = ({ children }: { children?: React.ReactNode }) => {
       <div className="flex h-[100dvh] max-h-[100dvh] overflow-hidden">
         <Sidebar
           title={brandTitle}
-          subtitle="Panel de Tienda"
+          subtitle="Panel de Sucursal"
           logo={brandLogo}
           links={visibleSections}
           shops={shops}
-          showPosDropdown={true}
+          showPosDropdown={false}
         />
         <div className="flex flex-col flex-1 relative overflow-y-auto">
           <NavbarComponent />

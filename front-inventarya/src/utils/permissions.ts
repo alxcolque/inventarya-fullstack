@@ -61,6 +61,7 @@ export type TenantPermission =
   | 'inventory:view-all'
   | 'inventory:view-assigned'
   | 'inventory:manage'
+  | 'inventory:return-to-warehouse'
 
   // Sales
   | 'sales:view'
@@ -176,6 +177,7 @@ export const TENANT_PERMISSIONS: Record<string, string[]> = {
     'inventory:view',
     'inventory:view-all',
     'inventory:manage',
+    'inventory:return-to-warehouse',
 
     // Ventas (gestión completa)
     'sales:view',
