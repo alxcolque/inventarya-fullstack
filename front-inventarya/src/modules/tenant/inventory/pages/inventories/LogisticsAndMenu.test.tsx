@@ -134,6 +134,11 @@ vi.mock("./modal-movements-history", () => ({
 describe("Inventarya V3 — Menú de 2 niveles y Logística Almacén <-> Sucursales", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    if (typeof (globalThis as any).CSS === "undefined") {
+      (globalThis as any).CSS = { escape: (val: string) => val };
+    } else if (!(globalThis as any).CSS.escape) {
+      (globalThis as any).CSS.escape = (val: string) => val;
+    }
     mockSetting = {
       enable_customers: true,
       enable_suppliers: true,
@@ -217,7 +222,7 @@ describe("Inventarya V3 — Menú de 2 niveles y Logística Almacén <-> Sucursa
     fireEvent.click(checkbox);
 
     fireEvent.click(screen.getByRole("button", { name: /Confirmar devolución/i }));
-    expect(await screen.findByText(/Devolver productos al almacén/i)).toBeTruthy();
+    expect(await screen.findByText("Devolver productos al almacén")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
 
