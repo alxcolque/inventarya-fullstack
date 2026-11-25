@@ -11,7 +11,6 @@ import { applyPrimaryColorTheme } from '@/utils/themeColor';
 import {
   LuLayoutDashboard,
   LuPackage,
-  LuPackagePlus,
   LuWarehouse,
   LuReceipt,
   LuUsers,
@@ -24,10 +23,6 @@ import {
   LuTag,
   LuCreditCard,
   LuBell,
-  LuShoppingCart,
-  LuSend,
-  LuUndo2,
-  LuMonitor,
 } from "react-icons/lu";
 
 interface NavItem {
@@ -68,11 +63,6 @@ export const TenantLayout = ({ children }: { children?: React.ReactNode }) => {
   const brandTitle = systemData?.name || "Inventarya";
   const brandLogo = systemData?.logo || "/favicon.ico";
 
-  const posHref =
-    shops.length === 1
-      ? `/tienda/${shops[0].slug || shops[0].id}`
-      : "/tienda";
-
   const rawSections: NavSection[] = [
     {
       section: "Panel",
@@ -83,10 +73,6 @@ export const TenantLayout = ({ children }: { children?: React.ReactNode }) => {
     {
       section: "Almacén e Inventario",
       items: [
-        { title: "Crear / Importar", icon: <LuPackagePlus size={20} />, href: "/products/create", permission: "products:create" },
-        { title: "Comprar", icon: <LuShoppingCart size={20} />, href: "/inventories/purchase", permission: "inventory:manage" },
-        { title: "Distribuir", icon: <LuSend size={20} />, href: "/inventories/distribute", permission: "inventory:manage" },
-        { title: "Devolver al almacén", icon: <LuUndo2 size={20} />, href: "/inventories/return-to-warehouse", permission: "inventory:return-to-warehouse" },
         { title: "Inventario", icon: <LuWarehouse size={20} />, href: "/inventories", permission: "inventory:view" },
       ],
     },
@@ -101,7 +87,6 @@ export const TenantLayout = ({ children }: { children?: React.ReactNode }) => {
     {
       section: "Ventas",
       items: [
-        { title: "Punto de Venta", icon: <LuMonitor size={20} />, href: posHref, permission: "pos:access" },
         { title: "Ventas", icon: <LuReceipt size={20} />, href: "/sales", permission: "sales:view" },
       ],
     },
@@ -151,7 +136,7 @@ export const TenantLayout = ({ children }: { children?: React.ReactNode }) => {
           logo={brandLogo}
           links={visibleSections}
           shops={shops}
-          showPosDropdown={false}
+          showPosDropdown={can("pos:access")}
         />
         <div className="flex flex-col flex-1 relative overflow-y-auto">
           <NavbarComponent />

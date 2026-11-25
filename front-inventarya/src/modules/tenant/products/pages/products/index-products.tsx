@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Table,
   TableHeader,
@@ -41,6 +41,7 @@ import { IProductResponse } from "@/interface";
 
 export const IndexProducts = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const token = useTenantAuthStore((state) => state.token);
   const can = useTenantAuthStore((state) => state.can);
 
@@ -77,6 +78,14 @@ export const IndexProducts = () => {
 
   // Excel modal state
   const [isExcelModalOpen, setIsExcelModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (searchParams.get("action") === "import") {
+      setIsExcelModalOpen(true);
+      searchParams.delete("action");
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   // Barcode scanner modal state
   const [productForBarcodeScan, setProductForBarcodeScan] = useState<IProductResponse | null>(null);

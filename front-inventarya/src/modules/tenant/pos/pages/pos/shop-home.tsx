@@ -1,4 +1,5 @@
 import { CashRegisterPanel } from '../../cash-register/CashRegisterPanel';
+import { ReturnToWarehouseModal } from './modals/return-to-warehouse-modal';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -43,6 +44,7 @@ import {
   FaCashRegister,
   FaKeyboard,
   FaXmark,
+  FaArrowRotateLeft,
   FaBell,
   FaUser,
   FaChevronLeft,
@@ -97,10 +99,12 @@ export const ShopHome: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const token = useTenantAuthStore((state) => state.token);
   const user = useTenantAuthStore((state) => state.user);
+  const can = useTenantAuthStore((state) => state.can);
   useCurrency();
 
   const [isLoading, setIsLoading] = useState(false);
   const [isModalBrandsOpen, setIsModalBrandsOpen] = useState(false);
+  const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
 
   // Redirección suave si viene con el antiguo query param ?tab=ventas
   useEffect(() => {
@@ -691,7 +695,34 @@ export const ShopHome: React.FC = () => {
 
   return (
     <div className="h-full w-full max-w-[110rem] mx-auto flex flex-col min-h-0 gap-1 sm:gap-2">
-      {shop?.id && shop.slug === slug && <CashRegisterPanel storeId={String(shop.id)} storeName={shop.name} />}
+      {shop?.id && shop.slug === slug && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex-1 min-w-0">
+            <CashRegisterPanel storeId={String(shop.id)} storeName={shop.name} />
+          </div>
+          {can("inventory:return-to-warehouse") && (
+            <Button
+              size="sm"
+              variant="flat"
+              color="warning"
+              startContent={<FaArrowRotateLeft className="text-xs" />}
+              onPress={() => setIsReturnModalOpen(true)}
+              className="h-9 px-3 font-semibold text-xs shrink-0"
+            >
+              Devolver al almacén
+            </Button>
+          )}
+        </div>
+      )}
+      {shop?.id && shop.slug === slug && (
+        <ReturnToWarehouseModal
+          isOpen={isReturnModalOpen}
+          onClose={() => setIsReturnModalOpen(false)}
+          storeId={String(shop.id)}
+          storeName={shop.name}
+          onSuccess={() => loadInitialData()}
+        />
+      )}
       {/* MODAL DE CHECKOUT / COBRO */}
       <CartModal
         shopId={shop?.id}

@@ -2,18 +2,13 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TenantLayout } from "@/layouts/tenant/TenantLayout";
-import { DistributePage } from "./distribute-page";
-import { ReturnToWarehousePage } from "./return-to-warehouse-page";
+import { ReturnToWarehouseModal } from "@/modules/tenant/pos/pages/pos/modals/return-to-warehouse-modal";
 
 const mockCan = vi.fn();
 const mockGetShops = vi.fn();
-const mockGetWarehouseProducts = vi.fn();
 const mockGetStoreProducts = vi.fn();
-const mockAddToCart = vi.fn();
-const mockAddAllToCart = vi.fn();
-const mockCreateMovement = vi.fn();
 const mockReturnFromStoreToWarehouse = vi.fn();
 
 let mockSetting: Record<string, any> = {
@@ -22,21 +17,9 @@ let mockSetting: Record<string, any> = {
   enable_locations: true,
 };
 
-let mockShops = [
+let mockShops: Array<{ id: string; name: string; slug: string }> = [
   { id: "store-1", name: "Sucursal Central", slug: "sucursal-central" },
   { id: "store-2", name: "Sucursal Norte", slug: "sucursal-norte" },
-];
-
-let mockWarehouseProducts = [
-  {
-    id: "wh-1",
-    product_id: "prod-1",
-    stock_quantity: 25,
-    price: 10,
-    sale_price: 15,
-    unit: "Unidad",
-    product: { id: "prod-1", name: "Coca Cola 2L", sku: "CC-2L" },
-  },
 ];
 
 let mockStoreProducts = [
@@ -74,18 +57,7 @@ vi.mock("@/modules/tenant/pos/store/shops/shops.store", () => ({
   },
 }));
 
-vi.mock("../../store/inventories/inv-warehouse.store", () => ({
-  useWarehouseStore: (selector?: any) => {
-    const state = {
-      warehouseProducts: mockWarehouseProducts,
-      getWarehouseProducts: mockGetWarehouseProducts,
-      isLoadingProducts: false,
-    };
-    return selector ? selector(state) : state;
-  },
-}));
-
-vi.mock("../../store/inventories/inv-shops.store", () => ({
+vi.mock("@/modules/tenant/inventory/store/inventories/inv-shops.store", () => ({
   useStockStore: (selector?: any) => {
     const state = {
       storeProducts: mockStoreProducts,
@@ -95,21 +67,11 @@ vi.mock("../../store/inventories/inv-shops.store", () => ({
   },
 }));
 
-vi.mock("../../store/movements/stock-movements.store", () => ({
+vi.mock("@/modules/tenant/inventory/store/movements/stock-movements.store", () => ({
   useStockMovementsStore: (selector?: any) => {
     const state = {
-      cartItems: [],
-      movements: [],
-      totalCartItems: 0,
-      totalCartUnits: 0,
       isLoading: false,
-      addToCart: mockAddToCart,
-      addAllToCart: mockAddAllToCart,
-      createMovement: mockCreateMovement,
       returnFromStoreToWarehouse: mockReturnFromStoreToWarehouse,
-      getMovements: vi.fn(),
-      returnMovement: vi.fn(),
-      receiveMovement: vi.fn(),
     };
     return selector ? selector(state) : state;
   },
@@ -119,19 +81,7 @@ vi.mock("@/components/navbar/navbar-component", () => ({
   NavbarComponent: () => <div data-testid="navbar" />,
 }));
 
-vi.mock("./drawer-transfer-cart", () => ({
-  DrawerTransferCart: () => <div data-testid="drawer-transfer-cart" />,
-}));
-
-vi.mock("./modal-dispatch-success", () => ({
-  ModalDispatchSuccess: () => null,
-}));
-
-vi.mock("./modal-movements-history", () => ({
-  ModalMovementsHistory: () => null,
-}));
-
-describe("Inventarya V3 — Menú de 2 niveles y Logística Almacén <-> Sucursales", () => {
+describe("Inventarya V3 — Menú Puntos de Ventas, Almacén e Inventario y Devolución en POS", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     if (typeof (globalThis as any).CSS === "undefined") {
@@ -144,6 +94,10 @@ describe("Inventarya V3 — Menú de 2 niveles y Logística Almacén <-> Sucursa
       enable_suppliers: true,
       enable_locations: true,
     };
+    mockShops = [
+      { id: "store-1", name: "Sucursal Central", slug: "sucursal-central" },
+      { id: "store-2", name: "Sucursal Norte", slug: "sucursal-norte" },
+    ];
     mockCan.mockReturnValue(true);
     mockGetStoreProducts.mockResolvedValue(undefined);
   });
@@ -152,76 +106,90 @@ describe("Inventarya V3 — Menú de 2 niveles y Logística Almacén <-> Sucursa
     cleanup();
   });
 
-  it("renderiza el menú tenant en máximo dos niveles y respeta permisos y feature flags", () => {
-    mockSetting = {
-      enable_customers: false,
-      enable_suppliers: true,
-      enable_locations: false,
-    };
-    mockCan.mockImplementation((perm: string) => perm !== "inventory:return-to-warehouse");
+  it("oculta Puntos de Ventas con 0 sucursales y deja solo Inventario en Almacén e Inventario", () => {
+    mockShops = [];
 
     render(
-      <MemoryRouter initialEntries={["/inventories/distribute"]}>
+      <MemoryRouter initialEntries={["/inventories"]}>
         <TenantLayout>
           <div>Contenido</div>
         </TenantLayout>
       </MemoryRouter>
     );
 
+    expect(screen.queryByText("Puntos de Ventas")).toBeNull();
     expect(screen.getByText("Almacén e Inventario")).toBeTruthy();
-    expect(screen.getByText("Comprar")).toBeTruthy();
-    expect(screen.getByText("Distribuir")).toBeTruthy();
+    expect(screen.getByText("Inventario")).toBeTruthy();
+    expect(screen.queryByText("Comprar")).toBeNull();
+    expect(screen.queryByText("Distribuir")).toBeNull();
     expect(screen.queryByText("Devolver al almacén")).toBeNull();
-    expect(screen.queryByText("Clientes")).toBeNull();
-    expect(screen.getByText("Proveedores")).toBeTruthy();
-    expect(screen.queryByText("Ubicaciones")).toBeNull();
   });
 
-  it("Distribuir permite alternar entre Seleccionar productos y Todo el inventario sin sucursal origen", () => {
+  it("muestra Puntos de Ventas como ítem normal con 1 sucursal", () => {
+    mockShops = [{ id: "store-1", name: "Sucursal Central", slug: "sucursal-central" }];
+
     render(
-      <MemoryRouter>
-        <DistributePage />
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <TenantLayout>
+          <div>Contenido</div>
+        </TenantLayout>
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/Distribuir desde Almacén a Sucursal/i)).toBeTruthy();
-    expect(screen.queryByText(/Sucursal origen/i)).toBeNull();
-    expect(screen.getByText("Coca Cola 2L")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Todo el inventario" }));
-    expect(screen.getByText(/Distribución de todo el inventario filtrado/i)).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Puntos de Ventas" });
+    expect(link.getAttribute("href")).toBe("/tienda/sucursal-central");
+    expect(screen.queryByRole("button", { name: "Puntos de Ventas" })).toBeNull();
   });
 
-  it("Devolver al almacén exige sucursal origen, destino fijo Almacén Central, confirma y maneja error 422", async () => {
+  it("muestra Puntos de Ventas en un select con 2+ sucursales y navega al POS elegido", async () => {
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <Routes>
+          <Route
+            path="*"
+            element={
+              <TenantLayout>
+                <Routes>
+                  <Route path="/dashboard" element={<div>Panel</div>} />
+                  <Route path="/tienda/sucursal-norte" element={<div>POS Norte</div>} />
+                </Routes>
+              </TenantLayout>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const selectTrigger = screen.getByRole("button", { name: /Puntos de Ventas/i });
+    fireEvent.click(selectTrigger);
+    const option = await screen.findByRole("option", { name: "Sucursal Norte" });
+    fireEvent.click(option);
+
+    expect(await screen.findByText("POS Norte")).toBeTruthy();
+  });
+
+  it("ReturnToWarehouseModal en POS devuelve desde la sucursal activa al Almacén Central y maneja 422", async () => {
     mockReturnFromStoreToWarehouse.mockResolvedValueOnce({
       ok: false,
       errorMessage: "Stock insuficiente en la sucursal para realizar la devolución.",
     });
 
     render(
-      <MemoryRouter>
-        <ReturnToWarehousePage />
-      </MemoryRouter>
+      <ReturnToWarehouseModal
+        isOpen={true}
+        onClose={vi.fn()}
+        storeId="store-1"
+        storeName="Sucursal Central"
+      />
     );
-
-    expect((screen.getByDisplayValue("Almacén Central") as HTMLInputElement).readOnly).toBe(true);
-    expect(screen.queryByText(/Sucursal destino/i)).toBeNull();
-
-    // Seleccionar sucursal origen
-    const selectTrigger = screen.getByRole("button", { name: /Sucursal origen/i });
-    fireEvent.click(selectTrigger);
-    const option = await screen.findByRole("option", { name: "Sucursal Central" });
-    fireEvent.click(option);
 
     await waitFor(() => {
       expect(mockGetStoreProducts).toHaveBeenCalledWith("store-1");
     });
 
-    // Seleccionar producto y confirmar
-    const checkbox = screen.getByRole("checkbox");
-    fireEvent.click(checkbox);
-
-    fireEvent.click(screen.getByRole("button", { name: /Confirmar devolución/i }));
+    expect(screen.getByText("Coca Cola 2L")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Devolver al almacén/i }));
     expect(await screen.findByText("Devolver productos al almacén")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));

@@ -447,7 +447,36 @@ export const IndexInventories = () => {
                 Historial <span className="hidden sm:inline">Envíos </span>
               </Button>
 
-              {/* BOTÓN CARRITO DE TRANSFERENCIAS A TIENDAS */}
+              {/* BOTÓN FUSIONADO CREAR / IMPORTAR PRODUCTOS */}
+              <Dropdown placement="bottom-end">
+                <DropdownTrigger>
+                  <Button
+                    color="default"
+                    variant="flat"
+                    size="sm"
+                    startContent={<FaPlus className="text-xs text-default-600" />}
+                    className="font-semibold text-xs h-9 px-2.5 sm:px-3 border border-default-200 text-default-700 hover:bg-default-100"
+                  >
+                    Crear / Importar
+                  </Button>
+                </DropdownTrigger>
+                <DropdownMenu
+                  aria-label="Crear o importar productos"
+                  onAction={(key) => {
+                    if (key === "create") navigate("/products/create");
+                    if (key === "import") navigate("/products?action=import");
+                  }}
+                >
+                  <DropdownItem key="create" description="Registrar nuevo producto en catálogo">
+                    Crear producto
+                  </DropdownItem>
+                  <DropdownItem key="import" description="Carga masiva desde plantilla Excel">
+                    Importar desde Excel
+                  </DropdownItem>
+                </DropdownMenu>
+              </Dropdown>
+
+              {/* BOTÓN DISTRIBUIR A SUCURSALES */}
               <Badge
                 content={totalCartUnits}
                 isInvisible={cartItems.length === 0}
@@ -463,11 +492,11 @@ export const IndexInventories = () => {
                   onPress={() => setIsTransferCartOpen(true)}
                   className="font-medium text-xs h-9 px-2.5 sm:px-3 border border-default-200 text-default-700 hover:bg-default-100"
                 >
-                  <span className="hidden sm:inline">Carrito </span>Salida
+                  Distribuir
                 </Button>
               </Badge>
 
-              {/* BOTÓN REGISTRAR COMPRA (PRIMARIO DESTACADO) */}
+              {/* BOTÓN COMPRAR PARA ALMACÉN (PRIMARIO DESTACADO) */}
               <Button
                 color="primary"
                 variant="solid"
@@ -476,7 +505,7 @@ export const IndexInventories = () => {
                 onPress={() => setIsPurchaseModalOpen(true)}
                 className="font-bold text-xs h-9 px-3.5 sm:px-4 bg-primary text-primary-foreground shadow-md shadow-primary/30 hover:opacity-95 transition-opacity"
               >
-                <span className="hidden sm:inline">Registrar </span>Compra
+                Comprar
               </Button>
 
               {/* BOTÓN DROPDOWN DE ACCIONES AGRUPADAS Y LIMPIEZA (...) */}
