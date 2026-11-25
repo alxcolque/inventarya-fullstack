@@ -26,7 +26,7 @@ import {
   DropdownMenu,
   DropdownItem,
 } from "@nextui-org/react";
-import { LuPackage, LuSearch, LuPencil, LuTrash2, LuEye, LuAlertTriangle, LuPlus, LuLayers, LuTag, LuFileSpreadsheet, LuRefreshCw } from "react-icons/lu";
+import { LuPackage, LuSearch, LuPencil, LuTrash2, LuEye, LuAlertTriangle, LuPlus, LuLayers, LuTag, LuRefreshCw } from "react-icons/lu";
 import { FaBarcode } from "react-icons/fa6";
 import { RiMoreFill } from "react-icons/ri";
 import { DynamicBreadcrumbs } from "@/components";
@@ -34,7 +34,6 @@ import { useTenantAuthStore } from "@/modules/auth/store/tenantAuth.store";
 import { useProductsStore } from "../../store/products/products.store";
 import { useCategoriesStore } from "../../store/categories/categories.store";
 import { useBrandsStore } from "../../store/brands/brands.store";
-import { ProductExcelModal } from "./components/ProductExcelModal";
 import { getImageUrl as getProductImageUrl } from "@/utils/image";
 import { BarcodeScannerUpdateModal } from "./components/BarcodeScannerUpdateModal";
 import { IProductResponse } from "@/interface";
@@ -76,16 +75,11 @@ export const IndexProducts = () => {
   const [isDeleteAllOpen, setIsDeleteAllOpen] = useState<boolean>(false);
   const [isDeletingAll, setIsDeletingAll] = useState<boolean>(false);
 
-  // Excel modal state
-  const [isExcelModalOpen, setIsExcelModalOpen] = useState<boolean>(false);
-
   useEffect(() => {
     if (searchParams.get("action") === "import") {
-      setIsExcelModalOpen(true);
-      searchParams.delete("action");
-      setSearchParams(searchParams, { replace: true });
+      navigate("/inventories?action=import", { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, navigate]);
 
   // Barcode scanner modal state
   const [productForBarcodeScan, setProductForBarcodeScan] = useState<IProductResponse | null>(null);
@@ -217,16 +211,6 @@ export const IndexProducts = () => {
               <LuRefreshCw size={16} className={isLoading ? "animate-spin" : ""} />
             </Button>
           </Tooltip>
-          <Button
-            variant="flat"
-            onPress={() => setIsExcelModalOpen(true)}
-            startContent={<LuFileSpreadsheet size={16} />}
-            className="font-semibold text-sm"
-            size="sm"
-            isDisabled={isLoading}
-          >
-            Importar / Exportar
-          </Button>
           {canCreate && (
             <Button
               color="primary"
@@ -654,15 +638,6 @@ export const IndexProducts = () => {
           )}
         </ModalContent>
       </Modal>
-      {/* Modal Excel: Importar / Exportar */}
-      <ProductExcelModal
-        isOpen={isExcelModalOpen}
-        onClose={() => {
-          setIsExcelModalOpen(false);
-          getProducts(token || undefined);
-        }}
-        totalProducts={products.length}
-      />
 
       {/* Modal de Escaneo y Asignación de Código de Barras */}
       <BarcodeScannerUpdateModal

@@ -65,6 +65,7 @@ import { AlertDelete } from "@/components";
 import { ModalAddStock } from "./modal-add-stock";
 import { ModalRegisterPurchase } from "./modal-register-purchase";
 import { ModalQrPdf } from "./modal-qr-pdf";
+import { InventoryProductExcelModal } from "./components/InventoryProductExcelModal";
 import { PriceDisplay, CompactNumber } from "@/components";
 import { getImageUrl } from "@/utils/image";
 import { getLeafCategoryName } from "@/utils/category";
@@ -169,6 +170,15 @@ export const IndexInventories = () => {
   const [openModalAddStock, setOpenModalAddStock] = useState(false);
   const [isPurchaseModalOpen, setIsPurchaseModalOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isExcelModalOpen, setIsExcelModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get("action") === "import") {
+      setIsExcelModalOpen(true);
+      searchParams.delete("action");
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   // Transfer Cart & Movimientos
   const cartItems = useStockMovementsStore((state) => state.cartItems);
@@ -464,7 +474,7 @@ export const IndexInventories = () => {
                   aria-label="Crear o importar productos"
                   onAction={(key) => {
                     if (key === "create") navigate("/products/create");
-                    if (key === "import") navigate("/products?action=import");
+                    if (key === "import") setIsExcelModalOpen(true);
                   }}
                 >
                   <DropdownItem key="create" description="Registrar nuevo producto en catálogo">
@@ -1741,6 +1751,14 @@ export const IndexInventories = () => {
         isOpen={isQrModalOpen}
         onClose={() => setIsQrModalOpen(false)}
         products={allProducts}
+      />
+
+      {/* MODAL DINÁMICO DE IMPORTACIÓN Y EXPORTACIÓN POR TIPO DE NEGOCIO */}
+      <InventoryProductExcelModal
+        isOpen={isExcelModalOpen}
+        onClose={() => setIsExcelModalOpen(false)}
+        totalProducts={stats.totalProducts}
+        onSuccess={() => fetchData(true)}
       />
 
       {/* MODAL DE CONFIRMACIÓN PARA ELIMINACIÓN MASIVA EN ALMACÉN */}
