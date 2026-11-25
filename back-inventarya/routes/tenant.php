@@ -201,6 +201,7 @@ Route::middleware([
             Route::get('/products/export', [ProductController::class, 'export']);
             Route::get('/products/template', [ProductController::class, 'downloadTemplate']);
             Route::post('/products/import', [ProductController::class, 'import']);
+            Route::get('/products/import-schema', [ProductController::class, 'importSchema']);
             Route::apiResource('/products', ProductController::class)->whereUuid('product');
             Route::get('/products-get-by-slug/{slug}', [ProductController::class, 'getProductBySlug']);
             Route::get('/product/{sku}', [ProductController::class, 'getProductBySku']);
