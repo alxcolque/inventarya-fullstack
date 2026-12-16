@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 import {
   Button,
   Input,
@@ -46,6 +46,8 @@ import {
   LuLock,
   LuInfo,
   LuRefreshCw,
+  LuChevronLeft,
+  LuChevronRight,
 } from "react-icons/lu";
 import { PRESET_PRIMARY_COLORS, applyPrimaryColorTheme, DEFAULT_PRIMARY_COLOR } from "@/utils/themeColor";
 import { FaFacebook, FaInstagram, FaTiktok, FaWhatsapp } from "react-icons/fa6";
@@ -71,6 +73,71 @@ export const SettingsPage = () => {
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const faviconInputRef = useRef<HTMLInputElement>(null);
+
+  // Control flexible de scroll horizontal para la barra de pestañas
+  const tabsScrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollTabsLeft, setCanScrollTabsLeft] = useState(false);
+  const [canScrollTabsRight, setCanScrollTabsRight] = useState(false);
+
+  const checkTabsScroll = useCallback(() => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const hasLeft = el.scrollLeft > 2;
+    const hasRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setCanScrollTabsLeft(hasLeft);
+    setCanScrollTabsRight(hasRight);
+  }, []);
+
+  useEffect(() => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+
+    checkTabsScroll();
+    const rafId = window.requestAnimationFrame(checkTabsScroll);
+
+    el.addEventListener("scroll", checkTabsScroll, { passive: true });
+    window.addEventListener("resize", checkTabsScroll);
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(() => {
+        checkTabsScroll();
+      });
+      resizeObserver.observe(el);
+      if (el.firstElementChild) {
+        resizeObserver.observe(el.firstElementChild);
+      }
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      el.removeEventListener("scroll", checkTabsScroll);
+      window.removeEventListener("resize", checkTabsScroll);
+      resizeObserver?.disconnect();
+    };
+  }, [isLoading, setting, checkTabsScroll]);
+
+  useEffect(() => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const activeTabEl = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (activeTabEl && typeof activeTabEl.scrollIntoView === "function") {
+      activeTabEl.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+      const timer = window.setTimeout(checkTabsScroll, 320);
+      return () => window.clearTimeout(timer);
+    }
+  }, [selectedTab, checkTabsScroll]);
+
+  const handleScrollTabs = (direction: "left" | "right") => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const step = Math.max(180, Math.round(el.clientWidth * 0.6));
+    el.scrollBy({
+      left: direction === "left" ? -step : step,
+      behavior: "smooth",
+    });
+    window.setTimeout(checkTabsScroll, 320);
+  };
 
   const {
     register,
@@ -265,29 +332,174 @@ export const SettingsPage = () => {
 
       {/* Main Settings Form */}
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-2">
-        <Tabs
-          selectedKey={selectedTab}
-          onSelectionChange={(key) => setSelectedTab(key as string)}
-          color="primary"
-          variant="underlined"
-          classNames={{
-            base: "w-full overflow-x-auto lg:overflow-x-visible",
-            tabList:
-              "w-max min-w-full lg:w-auto lg:min-w-0 overflow-x-auto lg:overflow-x-visible gap-1 sm:gap-2 py-0.5 scrollbar-none",
-            cursor: "w-full bg-primary",
-            tab: "shrink-0 lg:shrink-initial max-w-fit px-2 sm:px-2.5 h-8 text-xs font-semibold whitespace-nowrap",
-          }}
-        >
-          {/* TAB 1: Identidad & Branding */}
-          <Tab
-            key="branding"
-            title={
-              <div className="flex items-center gap-1.5">
-                <LuPalette size={15} />
-                <span>Identidad & Marca</span>
-              </div>
-            }
+        {/* Barra flexible de pestañas con flechas a ambos lados */}
+        <div className="flex items-center gap-1.5 w-full border-b border-divider/60 pb-0.5">
+          <Button
+            type="button"
+            isIconOnly
+            size="sm"
+            variant="flat"
+            color="default"
+            aria-label="Desplazar pestañas a la izquierda"
+            title="Mover pestañas a la izquierda"
+            isDisabled={!canScrollTabsLeft}
+            onPress={() => handleScrollTabs("left")}
+            className={`h-7 w-7 min-w-7 rounded-full bg-background border border-default-200 shadow-xs shrink-0 transition-all ${
+              canScrollTabsLeft
+                ? "opacity-100 hover:bg-default-100 cursor-pointer"
+                : "opacity-30 cursor-not-allowed"
+            }`}
           >
+            <LuChevronLeft size={15} />
+          </Button>
+
+          <div className="relative flex-1 min-w-0">
+            {canScrollTabsLeft && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-gradient-to-r from-background to-transparent"
+              />
+            )}
+            <div
+              ref={tabsScrollRef}
+              className="w-full overflow-x-auto scroll-smooth no-scrollbar"
+            >
+              <Tabs
+                selectedKey={selectedTab}
+                onSelectionChange={(key) => setSelectedTab(key as string)}
+                color="primary"
+                variant="underlined"
+                aria-label="Secciones de configuración"
+                classNames={{
+                  base: "w-max min-w-full",
+                  tabList: "w-max min-w-full gap-1 sm:gap-2 p-0 bg-transparent",
+                  cursor: "w-full bg-primary",
+                  tab: "shrink-0 max-w-fit px-2 sm:px-2.5 h-9 text-xs font-semibold whitespace-nowrap",
+                  panel: "hidden p-0",
+                }}
+              >
+                <Tab
+                  key="branding"
+                  title={
+                    <div className="flex items-center gap-1.5">
+                      <LuPalette size={15} />
+                      <span>Identidad & Marca</span>
+                    </div>
+                  }
+                />
+                <Tab
+                  key="contact"
+                  title={
+                    <div className="flex items-center gap-1.5">
+                      <LuMapPin size={15} />
+                      <span>Contacto & Ubicación</span>
+                    </div>
+                  }
+                />
+                <Tab
+                  key="regional"
+                  title={
+                    <div className="flex items-center gap-1.5">
+                      <LuDollarSign size={15} />
+                      <span>Moneda & Regional</span>
+                    </div>
+                  }
+                />
+                <Tab
+                  key="social"
+                  title={
+                    <div className="flex items-center gap-1.5">
+                      <LuShare2 size={15} />
+                      <span>Redes Sociales</span>
+                    </div>
+                  }
+                />
+                <Tab
+                  key="legal"
+                  title={
+                    <div className="flex items-center gap-1.5">
+                      <LuFileText size={15} />
+                      <span>Términos & Políticas</span>
+                    </div>
+                  }
+                />
+                <Tab
+                  key="modules"
+                  title={
+                    <div className="flex items-center gap-1.5">
+                      <LuSliders size={15} />
+                      <span>Módulos & Secciones</span>
+                    </div>
+                  }
+                />
+                <Tab
+                  key="electronic_invoicing"
+                  title={
+                    <div className="flex items-center gap-1.5">
+                      <LuReceipt size={15} />
+                      <span>Facturación Electrónica</span>
+                      <Chip
+                        size="sm"
+                        variant="flat"
+                        color={
+                          setting?.electronic_invoicing_status === "configured"
+                            ? "success"
+                            : setting?.electronic_invoicing_status === "incomplete"
+                            ? "warning"
+                            : "default"
+                        }
+                        className="h-4 text-[9px] px-1 font-semibold"
+                      >
+                        {setting?.electronic_invoicing_status === "configured"
+                          ? "Configurado"
+                          : setting?.electronic_invoicing_status === "incomplete"
+                          ? "Incompleto"
+                          : "Desactivado"}
+                      </Chip>
+                    </div>
+                  }
+                />
+                <Tab
+                  key="account"
+                  title={
+                    <div className="flex items-center gap-1.5 text-danger-500">
+                      <LuUserX size={15} />
+                      <span>Cuenta & Privacidad</span>
+                    </div>
+                  }
+                />
+              </Tabs>
+            </div>
+            {canScrollTabsRight && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-background to-transparent"
+              />
+            )}
+          </div>
+
+          <Button
+            type="button"
+            isIconOnly
+            size="sm"
+            variant="flat"
+            color="default"
+            aria-label="Desplazar pestañas a la derecha"
+            title="Mover pestañas a la derecha"
+            isDisabled={!canScrollTabsRight}
+            onPress={() => handleScrollTabs("right")}
+            className={`h-7 w-7 min-w-7 rounded-full bg-background border border-default-200 shadow-xs shrink-0 transition-all ${
+              canScrollTabsRight
+                ? "opacity-100 hover:bg-default-100 cursor-pointer"
+                : "opacity-30 cursor-not-allowed"
+            }`}
+          >
+            <LuChevronRight size={15} />
+          </Button>
+        </div>
+
+        {/* TAB 1: Identidad & Branding */}
+        {selectedTab === "branding" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-2 pt-1">
               {/* Left col: Logo & Favicon Card */}
               <Card className="shadow-none rounded-xl bg-content1 overflow-hidden lg:col-span-1">
@@ -508,18 +720,10 @@ export const SettingsPage = () => {
                 </CardBody>
               </Card>
             </div>
-          </Tab>
+        )}
 
-          {/* TAB 2: Contacto & Ubicación */}
-          <Tab
-            key="contact"
-            title={
-              <div className="flex items-center gap-1.5">
-                <LuMapPin size={15} />
-                <span>Contacto & Ubicación</span>
-              </div>
-            }
-          >
+        {/* TAB 2: Contacto & Ubicación */}
+        {selectedTab === "contact" && (
             <div className="pt-1 max-w-3xl">
               <Card className="shadow-none rounded-xl bg-content1 overflow-hidden">
                 <CardHeader className="p-2 pb-1 flex flex-col items-start gap-0.5">
@@ -569,18 +773,10 @@ export const SettingsPage = () => {
                 </CardBody>
               </Card>
             </div>
-          </Tab>
+        )}
 
-          {/* TAB 3: Moneda & Regional */}
-          <Tab
-            key="regional"
-            title={
-              <div className="flex items-center gap-1.5">
-                <LuDollarSign size={15} />
-                <span>Moneda & Regional</span>
-              </div>
-            }
-          >
+        {/* TAB 3: Moneda & Regional */}
+        {selectedTab === "regional" && (
             <div className="pt-1 max-w-3xl">
               <Card className="shadow-none rounded-xl bg-content1 overflow-hidden">
                 <CardHeader className="p-2 pb-1 flex flex-col items-start gap-0.5">
@@ -631,18 +827,10 @@ export const SettingsPage = () => {
                 </CardBody>
               </Card>
             </div>
-          </Tab>
+        )}
 
-          {/* TAB 4: Redes Sociales */}
-          <Tab
-            key="social"
-            title={
-              <div className="flex items-center gap-1.5">
-                <LuShare2 size={15} />
-                <span>Redes Sociales</span>
-              </div>
-            }
-          >
+        {/* TAB 4: Redes Sociales */}
+        {selectedTab === "social" && (
             <div className="pt-1 max-w-3xl">
               <Card className="shadow-none rounded-xl bg-content1 overflow-hidden">
                 <CardHeader className="p-2 pb-1 flex flex-col items-start gap-0.5">
@@ -689,18 +877,10 @@ export const SettingsPage = () => {
                 </CardBody>
               </Card>
             </div>
-          </Tab>
+        )}
 
-          {/* TAB 5: Políticas y Términos */}
-          <Tab
-            key="legal"
-            title={
-              <div className="flex items-center gap-1.5">
-                <LuFileText size={15} />
-                <span>Términos & Políticas</span>
-              </div>
-            }
-          >
+        {/* TAB 5: Políticas y Términos */}
+        {selectedTab === "legal" && (
             <div className="pt-1 max-w-3xl flex flex-col gap-2">
               <Card className="shadow-none rounded-xl bg-content1 overflow-hidden">
                 <CardHeader className="p-2 pb-1 flex flex-col items-start gap-0.5">
@@ -734,18 +914,10 @@ export const SettingsPage = () => {
                 </CardBody>
               </Card>
             </div>
-          </Tab>
+        )}
 
-          {/* TAB 6: Módulos & Secciones Dinámicas */}
-          <Tab
-            key="modules"
-            title={
-              <div className="flex items-center gap-1.5">
-                <LuSliders size={15} />
-                <span>Módulos & Secciones</span>
-              </div>
-            }
-          >
+        {/* TAB 6: Módulos & Secciones Dinámicas */}
+        {selectedTab === "modules" && (
             <div className="pt-1 max-w-3xl flex flex-col gap-2">
               <Card className="shadow-none rounded-xl bg-content1 overflow-hidden">
                 <CardHeader className="p-2 pb-1 flex flex-col items-start gap-0.5">
@@ -812,36 +984,10 @@ export const SettingsPage = () => {
                 </CardBody>
               </Card>
             </div>
-          </Tab>
+        )}
 
-          {/* TAB 7: Facturación Electrónica (SIAT / SIN) */}
-          <Tab
-            key="electronic_invoicing"
-            title={
-              <div className="flex items-center gap-1.5">
-                <LuReceipt size={15} />
-                <span>Facturación Electrónica</span>
-                <Chip
-                  size="sm"
-                  variant="flat"
-                  color={
-                    setting?.electronic_invoicing_status === "configured"
-                      ? "success"
-                      : setting?.electronic_invoicing_status === "incomplete"
-                      ? "warning"
-                      : "default"
-                  }
-                  className="h-4 text-[9px] px-1 font-semibold"
-                >
-                  {setting?.electronic_invoicing_status === "configured"
-                    ? "Configurado"
-                    : setting?.electronic_invoicing_status === "incomplete"
-                    ? "Incompleto"
-                    : "Desactivado"}
-                </Chip>
-              </div>
-            }
-          >
+        {/* TAB 7: Facturación Electrónica (SIAT / SIN) */}
+        {selectedTab === "electronic_invoicing" && (
             <div className="pt-1 max-w-3xl flex flex-col gap-3">
               {/* Tarjeta de Interruptor Maestro */}
               <Card className="shadow-none rounded-xl bg-content1 border border-default-200/60 dark:border-default-100/20 overflow-hidden">
@@ -1168,18 +1314,10 @@ export const SettingsPage = () => {
                 </Card>
               )}
             </div>
-          </Tab>
+        )}
 
-          {/* TAB 8: Cuenta & Privacidad (Google Play Compliance) */}
-          <Tab
-            key="account"
-            title={
-              <div className="flex items-center gap-1.5 text-danger-500">
-                <LuUserX size={15} />
-                <span>Cuenta & Privacidad</span>
-              </div>
-            }
-          >
+        {/* TAB 8: Cuenta & Privacidad (Google Play Compliance) */}
+        {selectedTab === "account" && (
             <div className="pt-1 max-w-3xl flex flex-col gap-3">
               <Card className="shadow-none rounded-xl bg-content1 border border-divider overflow-hidden">
                 <CardHeader className="p-3 pb-1 flex flex-col items-start gap-0.5">
@@ -1240,8 +1378,7 @@ export const SettingsPage = () => {
                 </CardBody>
               </Card>
             </div>
-          </Tab>
-        </Tabs>
+        )}
 
         {/* Floating / Bottom Save Bar */}
         <Divider className="my-1" />

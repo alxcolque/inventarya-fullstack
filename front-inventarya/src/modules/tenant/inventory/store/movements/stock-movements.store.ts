@@ -137,7 +137,7 @@ const loadCartFromStorage = (): TransferCartItem[] => {
     return parsed.map((item) => ({
       ...item,
       cart_item_id: item.cart_item_id || getCartKey(item),
-      quantity: Math.max(1, Number(item.quantity) || 1),
+      quantity: Math.max(0.01, Number((Number(item.quantity) || 1).toFixed(2))),
       sale_price: Number((Number(item.sale_price) || 0).toFixed(2)),
     }));
   } catch {
@@ -349,7 +349,7 @@ const storeApi: StateCreator<StockMovementsState & StockMovementsActions> = (set
         if (quantity > item.available_stock) {
           toast.warning(`El stock máximo disponible en almacén para '${item.product_name}' es ${item.available_stock} ${warehouseUnit}.`);
         }
-        safeQty = Math.max(1, Math.min(safeQty, item.available_stock));
+        safeQty = Math.max(0.01, Math.min(Number(safeQty.toFixed(2)), item.available_stock));
 
         return {
           ...item,

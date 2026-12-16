@@ -65,8 +65,8 @@ interface ModalRegisterPurchaseProps {
 
 export interface RowPurchaseState {
   selected: boolean;
-  quantity: number;
-  price: number;
+  quantity: string;
+  price: string;
   unit: string;
   supplier_id: string;
   location_id: string;
@@ -74,6 +74,40 @@ export interface RowPurchaseState {
   min_stock: string;
   notes: string;
 }
+
+const TWO_DECIMALS_REGEX = /^\d+(\.\d{1,2})?$/;
+
+const normalizeDecimalInput = (raw: string): string => raw.replace(/,/g, ".");
+
+const isPartialDecimalInput = (raw: string): boolean => {
+  const normalized = normalizeDecimalInput(raw);
+  return /^\d*(\.\d*)?$/.test(normalized);
+};
+
+const hasMoreThanTwoDecimals = (raw: string): boolean => {
+  const normalized = normalizeDecimalInput(raw).trim();
+  if (!normalized || !normalized.includes(".")) return false;
+  const [, decimals = ""] = normalized.split(".");
+  return decimals.length > 2;
+};
+
+const isValidTwoDecimalsNumber = (raw: string): boolean => {
+  const normalized = normalizeDecimalInput(raw).trim();
+  return TWO_DECIMALS_REGEX.test(normalized);
+};
+
+const parseDecimalValue = (raw: string | number): number => {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  const normalized = normalizeDecimalInput(raw).trim();
+  if (!normalized || normalized === ".") return 0;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const formatTwoDecimals = (num: number): string => {
+  if (!Number.isFinite(num)) return "0";
+  return String(Number(num.toFixed(2)));
+};
 
 const COMMON_UNITS = [
   "Unidad",
@@ -97,8 +131,8 @@ const COMMON_UNITS = [
 
 const getDefaultRowState = (product: PurchaseCatalogProduct): RowPurchaseState => ({
   selected: false,
-  quantity: 1,
-  price: Number(product.price) || 0,
+  quantity: "1",
+  price: formatTwoDecimals(Math.max(0, Number(product.price) || 0)),
   unit: product.unit || "Unidad",
   supplier_id: "",
   location_id: "",
@@ -342,13 +376,16 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
     const currentState = getRowState(product);
     const newSelected = val !== undefined ? val : !currentState.selected;
 
-    setItemsState((prev) => ({
-      ...prev,
-      [product.id]: {
-        ...currentState,
-        selected: newSelected,
-      },
-    }));
+    setItemsState((prev) => {
+      const latest = prev[product.id] || getDefaultRowState(product);
+      return {
+        ...prev,
+        [product.id]: {
+          ...latest,
+          selected: val !== undefined ? val : !latest.selected,
+        },
+      };
+    });
 
     setSelectedProductsInfo((prev) => {
       if (newSelected) {
@@ -361,42 +398,49 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
     });
   };
 
-  const updateRowQuantity = (product: PurchaseCatalogProduct, qty: number) => {
-    const safeQty = Math.max(0.001, isNaN(qty) ? 0.001 : qty);
-    const currentState = getRowState(product);
+  const updateRowQuantity = (product: PurchaseCatalogProduct, qty: string) => {
+    const normalized = normalizeDecimalInput(qty);
+    if (!isPartialDecimalInput(normalized)) return;
 
-    setItemsState((prev) => ({
-      ...prev,
-      [product.id]: {
-        ...currentState,
-        quantity: safeQty,
-      },
-    }));
+    setItemsState((prev) => {
+      const latest = prev[product.id] || getDefaultRowState(product);
+      return {
+        ...prev,
+        [product.id]: {
+          ...latest,
+          quantity: normalized,
+        },
+      };
+    });
   };
 
-  const updateRowPrice = (product: PurchaseCatalogProduct, price: number) => {
-    const safePrice = Math.max(0, isNaN(price) ? 0 : price);
-    const currentState = getRowState(product);
+  const updateRowPrice = (product: PurchaseCatalogProduct, price: string) => {
+    const normalized = normalizeDecimalInput(price);
+    if (!isPartialDecimalInput(normalized)) return;
 
-    setItemsState((prev) => ({
-      ...prev,
-      [product.id]: {
-        ...currentState,
-        price: safePrice,
-      },
-    }));
+    setItemsState((prev) => {
+      const latest = prev[product.id] || getDefaultRowState(product);
+      return {
+        ...prev,
+        [product.id]: {
+          ...latest,
+          price: normalized,
+        },
+      };
+    });
   };
 
   const updateRowUnit = (product: PurchaseCatalogProduct, unit: string) => {
-    const currentState = getRowState(product);
-
-    setItemsState((prev) => ({
-      ...prev,
-      [product.id]: {
-        ...currentState,
-        unit,
-      },
-    }));
+    setItemsState((prev) => {
+      const latest = prev[product.id] || getDefaultRowState(product);
+      return {
+        ...prev,
+        [product.id]: {
+          ...latest,
+          unit,
+        },
+      };
+    });
   };
 
   const updateRowExtraField = (
@@ -404,15 +448,16 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
     field: "supplier_id" | "location_id" | "invoice_number" | "min_stock" | "notes",
     val: string
   ) => {
-    const currentState = getRowState(product);
-
-    setItemsState((prev) => ({
-      ...prev,
-      [product.id]: {
-        ...currentState,
-        [field]: val,
-      },
-    }));
+    setItemsState((prev) => {
+      const latest = prev[product.id] || getDefaultRowState(product);
+      return {
+        ...prev,
+        [product.id]: {
+          ...latest,
+          [field]: val,
+        },
+      };
+    });
   };
 
   // Productos actualmente seleccionados para compra (persistentes)
@@ -458,15 +503,16 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
   const totalInvestment = useMemo(() => {
     return selectedProductsList.reduce((sum, p) => {
       const st = itemsState[p.id];
-      return sum + (Number(st?.price) || 0) * (Number(st?.quantity) || 0);
+      return sum + parseDecimalValue(st?.price ?? "0") * parseDecimalValue(st?.quantity ?? "0");
     }, 0);
   }, [selectedProductsList, itemsState]);
 
   const totalUnits = useMemo(() => {
-    return selectedProductsList.reduce((sum, p) => {
+    const sum = selectedProductsList.reduce((acc, p) => {
       const st = itemsState[p.id];
-      return sum + (Number(st?.quantity) || 0);
+      return acc + parseDecimalValue(st?.quantity ?? "0");
     }, 0);
+    return Number(sum.toFixed(2));
   }, [selectedProductsList, itemsState]);
 
   // Comprobar si una fila tiene datos adicionales configurados
@@ -490,9 +536,25 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
     }
 
     for (const p of selectedProductsList) {
-      const st = itemsState[p.id];
-      if (st && Number(st.price) < 0) {
-        toast.error(`El precio para "${p.name}" no puede ser negativo.`);
+      const st = itemsState[p.id] || getDefaultRowState(p);
+      const qtyStr = normalizeDecimalInput(st.quantity).trim();
+      const priceStr = normalizeDecimalInput(st.price).trim();
+
+      if (hasMoreThanTwoDecimals(qtyStr)) {
+        toast.error(`La cantidad de "${p.name}" debe tener como máximo 2 decimales.`);
+        return;
+      }
+      if (!isValidTwoDecimalsNumber(qtyStr) || parseDecimalValue(qtyStr) <= 0) {
+        toast.error(`Ingresa una cantidad válida mayor a 0 para "${p.name}".`);
+        return;
+      }
+
+      if (hasMoreThanTwoDecimals(priceStr)) {
+        toast.error(`El precio de compra de "${p.name}" debe tener como máximo 2 decimales.`);
+        return;
+      }
+      if (!isValidTwoDecimalsNumber(priceStr) || parseDecimalValue(priceStr) < 0) {
+        toast.error(`Ingresa un precio de compra válido para "${p.name}".`);
         return;
       }
     }
@@ -500,12 +562,12 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
     const payload = {
       items: selectedProductsList.map((p) => {
         const st = itemsState[p.id] || getDefaultRowState(p);
-        const rawPrice = Number(st?.price);
-        const rawQty = Number(st?.quantity);
+        const rawPrice = Number(parseDecimalValue(st.price).toFixed(2));
+        const rawQty = Number(parseDecimalValue(st.quantity).toFixed(2));
         return {
           product_id: String(p.id),
-          price: isNaN(rawPrice) || rawPrice < 0 ? 0 : rawPrice,
-          quantity: isNaN(rawQty) || rawQty <= 0 ? 1 : rawQty,
+          price: rawPrice,
+          quantity: rawQty,
           unit: st?.unit?.trim() || "Unidad",
           supplier_id: st?.supplier_id ? Number(st.supplier_id) : null,
           location_id: st?.location_id ? Number(st.location_id) : null,
@@ -815,7 +877,7 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
                           </th>
                           <th className="py-3 px-3 min-w-[180px]">Producto</th>
                           <th className="py-3 px-2 w-28">Unidad</th>
-                          <th className="py-3 px-2 w-32 text-center">Cantidad</th>
+                          <th className="py-3 px-2 w-44 text-center">Cantidad</th>
                           <th className="py-3 px-2 w-28 text-right">Precio Compra</th>
                           <th className="py-3 px-2 w-24 text-right">Subtotal</th>
                           <th className="py-3 px-2 w-24 text-center">Datos Extra</th>
@@ -824,8 +886,18 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
                       <tbody className="divide-y divide-default-100">
                         {purchaseProducts.map((p) => {
                           const st = getRowState(p);
-                          const subtotal = (Number(st.price) || 0) * (Number(st.quantity) || 0);
+                          const qtyNum = parseDecimalValue(st.quantity);
+                          const priceNum = parseDecimalValue(st.price);
+                          const subtotal = priceNum * qtyNum;
                           const extraCount = getRowExtraDataCount(p.id);
+                          const qtyDecimalsError = hasMoreThanTwoDecimals(st.quantity);
+                          const qtyInvalid =
+                            qtyDecimalsError ||
+                            (st.selected && (!isValidTwoDecimalsNumber(st.quantity) || qtyNum <= 0));
+                          const priceDecimalsError = hasMoreThanTwoDecimals(st.price);
+                          const priceInvalid =
+                            priceDecimalsError ||
+                            (st.selected && (!isValidTwoDecimalsNumber(st.price) || priceNum < 0));
 
                           return (
                             <tr
@@ -895,69 +967,110 @@ export const ModalRegisterPurchase: React.FC<ModalRegisterPurchaseProps> = ({
                                 />
                               </td>
 
-                              {/* 4. CANTIDAD (- / + y número) */}
+                              {/* 4. CANTIDAD (- / + / +5 y número flexible con validación de 2 decimales) */}
                               <td className="py-2.5 px-2 text-center">
-                                <div className="inline-flex items-center gap-1 bg-default-100 rounded-lg p-0.5 border border-default-200">
-                                  <Button
-                                    size="sm"
-                                    isIconOnly
-                                    variant="light"
-                                    className="h-6 w-6 min-w-6 text-default-600"
-                                    isDisabled={st.quantity <= 0.001}
-                                    onPress={() =>
-                                      updateRowQuantity(
-                                        p,
-                                        Math.max(0.001, Number((st.quantity - 1).toFixed(3)))
-                                      )
-                                    }
+                                <div className="inline-flex flex-col items-center gap-0.5">
+                                  <div
+                                    className={`inline-flex items-center gap-0.5 bg-default-100 rounded-lg p-0.5 border ${
+                                      qtyInvalid ? "border-danger" : "border-default-200"
+                                    }`}
                                   >
-                                    <FaMinus className="text-[9px]" />
-                                  </Button>
-                                  <input
-                                    type="number"
-                                    inputMode="decimal"
-                                    step="any"
-                                    value={st.quantity}
-                                    onChange={(e) => {
-                                      const val = parseFloat(e.target.value);
-                                      updateRowQuantity(p, val);
-                                      if (!st.selected) toggleRowSelected(p, true);
-                                    }}
-                                    className="w-12 text-center text-xs font-bold bg-transparent focus:outline-none text-foreground"
-                                  />
-                                  <Button
-                                    size="sm"
-                                    isIconOnly
-                                    variant="light"
-                                    className="h-6 w-6 min-w-6 text-default-600"
-                                    onPress={() => {
-                                      updateRowQuantity(p, Number((st.quantity + 1).toFixed(3)));
-                                      if (!st.selected) toggleRowSelected(p, true);
-                                    }}
-                                  >
-                                    <FaPlus className="text-[9px]" />
-                                  </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      isIconOnly
+                                      variant="light"
+                                      aria-label={`Disminuir cantidad de ${p.name}`}
+                                      className="h-6 w-6 min-w-6 text-default-600"
+                                      isDisabled={qtyNum <= 0.01}
+                                      onPress={() => {
+                                        const nextQty = Math.max(0.01, Number((qtyNum - 1).toFixed(2)));
+                                        updateRowQuantity(p, formatTwoDecimals(nextQty));
+                                      }}
+                                    >
+                                      <FaMinus className="text-[9px]" />
+                                    </Button>
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label={`Cantidad de ${p.name}`}
+                                      placeholder="0"
+                                      value={st.quantity}
+                                      onChange={(e) => {
+                                        updateRowQuantity(p, e.target.value);
+                                        if (!st.selected) toggleRowSelected(p, true);
+                                      }}
+                                      className="w-14 text-center text-xs font-bold bg-transparent focus:outline-none text-foreground"
+                                    />
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      isIconOnly
+                                      variant="light"
+                                      aria-label={`Aumentar cantidad de ${p.name}`}
+                                      className="h-6 w-6 min-w-6 text-default-600"
+                                      onPress={() => {
+                                        const nextQty = Number((Math.max(0, qtyNum) + 1).toFixed(2));
+                                        updateRowQuantity(p, formatTwoDecimals(nextQty));
+                                        if (!st.selected) toggleRowSelected(p, true);
+                                      }}
+                                    >
+                                      <FaPlus className="text-[9px]" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="flat"
+                                      color="primary"
+                                      aria-label={`Aumentar 5 a ${p.name}`}
+                                      title="Aumentar +5"
+                                      className="h-6 px-1.5 min-w-7 text-[10px] font-bold"
+                                      onPress={() => {
+                                        const nextQty = Number((Math.max(0, qtyNum) + 5).toFixed(2));
+                                        updateRowQuantity(p, formatTwoDecimals(nextQty));
+                                        if (!st.selected) toggleRowSelected(p, true);
+                                      }}
+                                    >
+                                      +5
+                                    </Button>
+                                  </div>
+                                  {qtyInvalid && (
+                                    <span className="text-[10px] text-danger font-medium leading-tight">
+                                      {qtyDecimalsError ? "Máx. 2 decimales" : "Mayor a 0"}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
 
                               {/* 5. PRECIO COMPRA */}
                               <td className="py-2.5 px-2 text-right">
-                                <div className="inline-flex items-center justify-end gap-1">
-                                  <span className="text-default-400 font-bold text-xs">
-                                    {currencySymbol}
-                                  </span>
-                                  <input
-                                    type="number"
-                                    inputMode="decimal"
-                                    min="0"
-                                    step="any"
-                                    value={st.price}
-                                    onChange={(e) => {
-                                      updateRowPrice(p, parseFloat(e.target.value) || 0);
-                                      if (!st.selected) toggleRowSelected(p, true);
-                                    }}
-                                    className="w-20 text-right text-xs font-bold px-2 py-1.5 rounded-lg border border-default-200 bg-background focus:outline-none focus:border-primary text-foreground"
-                                  />
+                                <div className="inline-flex flex-col items-end gap-0.5">
+                                  <div className="inline-flex items-center justify-end gap-1">
+                                    <span className="text-default-400 font-bold text-xs">
+                                      {currencySymbol}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label={`Precio de compra de ${p.name}`}
+                                      placeholder="0.00"
+                                      value={st.price}
+                                      onChange={(e) => {
+                                        updateRowPrice(p, e.target.value);
+                                        if (!st.selected) toggleRowSelected(p, true);
+                                      }}
+                                      className={`w-20 text-right text-xs font-bold px-2 py-1.5 rounded-lg border bg-background focus:outline-none text-foreground ${
+                                        priceInvalid
+                                          ? "border-danger focus:border-danger"
+                                          : "border-default-200 focus:border-primary"
+                                      }`}
+                                    />
+                                  </div>
+                                  {priceInvalid && (
+                                    <span className="text-[10px] text-danger font-medium leading-tight">
+                                      {priceDecimalsError ? "Máx. 2 decimales" : "Precio inválido"}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
 

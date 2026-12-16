@@ -69,6 +69,40 @@ const COMMON_UNITS = [
   "Rollo",
 ];
 
+type DraftNumericFields = {
+  min_stock?: string;
+  quantity?: string;
+  sale_price?: string;
+};
+
+const TWO_DECIMALS_REGEX = /^\d+(\.\d{1,2})?$/;
+
+const normalizeDecimalInput = (raw: string): string => raw.replace(/,/g, ".");
+
+const isPartialDecimalInput = (raw: string): boolean => /^\d*(\.\d*)?$/.test(normalizeDecimalInput(raw));
+
+const hasMoreThanTwoDecimals = (raw: string): boolean => {
+  const normalized = normalizeDecimalInput(raw).trim();
+  if (!normalized || !normalized.includes(".")) return false;
+  const [, decimals = ""] = normalized.split(".");
+  return decimals.length > 2;
+};
+
+const isValidTwoDecimalsNumber = (raw: string): boolean => TWO_DECIMALS_REGEX.test(normalizeDecimalInput(raw).trim());
+
+const parseDecimalValue = (raw: string | number): number => {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  const normalized = normalizeDecimalInput(raw).trim();
+  if (!normalized || normalized === ".") return 0;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const formatTwoDecimals = (num: number): string => {
+  if (!Number.isFinite(num)) return "0";
+  return String(Number(num.toFixed(2)));
+};
+
 export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
   isOpen,
   onClose,
@@ -100,6 +134,7 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
   const [selectedStoreId, setSelectedStoreId] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
   const [isSubmittingDirect, setIsSubmittingDirect] = useState(false);
+  const [draftInputs, setDraftInputs] = useState<Record<string, DraftNumericFields>>({});
 
   // Estados del Buscador y Filtro de Categoría dentro del Modal
   const [searchProductQuery, setSearchProductQuery] = useState("");
@@ -153,6 +188,7 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
     if (!isOpen) {
       setDragOffsetY(0);
       setIsDraggingSheet(false);
+      setDraftInputs({});
     }
   }, [isOpen]);
 
@@ -348,14 +384,65 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
     })),
   ], [categories]);
 
+  const getCartItemKey = (item: typeof cartItems[number]) =>
+    item.cart_item_id ||
+    (item.inventory_id
+      ? `inv_${item.inventory_id}`
+      : `prod_${item.product_id}_${(item.warehouse_unit || item.unit || "u").trim().toLowerCase()}`);
+
+  const getDraftNumeric = (item: typeof cartItems[number], field: keyof DraftNumericFields): string => {
+    const key = getCartItemKey(item);
+    const draft = draftInputs[key]?.[field];
+    if (draft !== undefined) return draft;
+    if (field === "quantity") return formatTwoDecimals(item.quantity);
+    if (field === "sale_price") return formatTwoDecimals(item.sale_price ?? 0);
+    return formatTwoDecimals(item.min_stock ?? 0);
+  };
+
+  const handleNumericDraftChange = (
+    item: typeof cartItems[number],
+    field: keyof DraftNumericFields,
+    raw: string
+  ) => {
+    const normalized = normalizeDecimalInput(raw);
+    if (!isPartialDecimalInput(normalized)) return;
+
+    const key = getCartItemKey(item);
+    setDraftInputs((prev) => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        [field]: normalized,
+      },
+    }));
+
+    if (isValidTwoDecimalsNumber(normalized)) {
+      const numeric = Number(parseDecimalValue(normalized).toFixed(2));
+      if (field === "min_stock" && numeric >= 0) {
+        updateMinStock(key, numeric);
+      } else if (field === "sale_price" && numeric >= 0) {
+        updateSalePrice(key, numeric, item.unit);
+      } else if (field === "quantity" && numeric > 0 && numeric <= item.available_stock) {
+        updateQuantity(key, numeric, item.unit);
+      }
+    }
+  };
+
   // Totales
   const totalCost = useMemo(() => {
-    return cartItems.reduce((acc, item) => acc + item.quantity * item.cost_price, 0);
-  }, [cartItems]);
+    return cartItems.reduce((acc, item) => {
+      const qty = parseDecimalValue(getDraftNumeric(item, "quantity"));
+      return acc + qty * item.cost_price;
+    }, 0);
+  }, [cartItems, draftInputs]);
 
   const totalSale = useMemo(() => {
-    return cartItems.reduce((acc, item) => acc + item.quantity * item.sale_price, 0);
-  }, [cartItems]);
+    return cartItems.reduce((acc, item) => {
+      const qty = parseDecimalValue(getDraftNumeric(item, "quantity"));
+      const salePrice = parseDecimalValue(getDraftNumeric(item, "sale_price"));
+      return acc + qty * salePrice;
+    }, 0);
+  }, [cartItems, draftInputs]);
 
   // Validación previa común
   const validateBeforeDispatch = (): boolean => {
@@ -369,17 +456,48 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
       return false;
     }
 
-    // Validar existencias
+    // Validar existencias y formato de hasta 2 decimales
     for (const item of cartItems) {
       if (item.available_stock <= 0) {
         toast.error(`'${item.product_name}' está agotado en almacén (0 existencias). Quítalo del carrito para continuar.`);
         return false;
       }
 
-      if (item.quantity > item.available_stock) {
+      const minStockStr = getDraftNumeric(item, "min_stock").trim();
+      const qtyStr = getDraftNumeric(item, "quantity").trim();
+      const salePriceStr = getDraftNumeric(item, "sale_price").trim();
+
+      if (hasMoreThanTwoDecimals(minStockStr)) {
+        toast.error(`El stock mínimo de '${item.product_name}' debe tener como máximo 2 decimales.`);
+        return false;
+      }
+      if (!isValidTwoDecimalsNumber(minStockStr) || parseDecimalValue(minStockStr) < 0) {
+        toast.error(`Ingresa un stock mínimo válido para '${item.product_name}'.`);
+        return false;
+      }
+
+      if (hasMoreThanTwoDecimals(qtyStr)) {
+        toast.error(`La cantidad de '${item.product_name}' debe tener como máximo 2 decimales.`);
+        return false;
+      }
+      const qtyVal = parseDecimalValue(qtyStr);
+      if (!isValidTwoDecimalsNumber(qtyStr) || qtyVal <= 0) {
+        toast.error(`Ingresa una cantidad válida mayor a 0 para '${item.product_name}'.`);
+        return false;
+      }
+      if (qtyVal > item.available_stock) {
         toast.error(
-          `La cantidad solicitada para '${item.product_name}' (${item.quantity}) supera el stock disponible en almacén (${item.available_stock}).`
+          `La cantidad solicitada para '${item.product_name}' (${qtyVal}) supera el stock disponible en almacén (${item.available_stock}).`
         );
+        return false;
+      }
+
+      if (hasMoreThanTwoDecimals(salePriceStr)) {
+        toast.error(`El precio de venta de '${item.product_name}' debe tener como máximo 2 decimales.`);
+        return false;
+      }
+      if (!isValidTwoDecimalsNumber(salePriceStr) || parseDecimalValue(salePriceStr) < 0) {
+        toast.error(`Ingresa un precio de venta válido para '${item.product_name}'.`);
         return false;
       }
     }
@@ -394,21 +512,27 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
       destination_store_id: selectedStoreId,
       notes: notes.trim() || undefined,
       direct_to_store: false,
-      items: cartItems.map((item) => ({
-        inventory_id: item.inventory_id || undefined,
-        product_id: item.product_id,
-        quantity: Math.min(Number(item.quantity), Number(item.available_stock)),
-        cost_price: item.cost_price,
-        sale_price: item.sale_price,
-        unit: item.unit || "Unidad",
-        min_stock: Number(item.min_stock) || 0,
-        expiration_date: item.expiration_date || null,
-      })),
+      items: cartItems.map((item) => {
+        const qtyVal = Number(parseDecimalValue(getDraftNumeric(item, "quantity")).toFixed(2));
+        const salePriceVal = Number(parseDecimalValue(getDraftNumeric(item, "sale_price")).toFixed(2));
+        const minStockVal = Number(parseDecimalValue(getDraftNumeric(item, "min_stock")).toFixed(2));
+        return {
+          inventory_id: item.inventory_id || undefined,
+          product_id: item.product_id,
+          quantity: Math.min(qtyVal, Number(item.available_stock)),
+          cost_price: item.cost_price,
+          sale_price: salePriceVal,
+          unit: item.unit || "Unidad",
+          min_stock: minStockVal,
+          expiration_date: item.expiration_date || null,
+        };
+      }),
     };
 
     const movement = await createMovement(payload);
     if (movement) {
       setNotes("");
+      setDraftInputs({});
       onClose();
       onMovementCreated(movement);
     }
@@ -424,21 +548,27 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
         destination_store_id: selectedStoreId,
         notes: notes.trim() || undefined,
         direct_to_store: true,
-        items: cartItems.map((item) => ({
-          inventory_id: item.inventory_id || undefined,
-          product_id: item.product_id,
-          quantity: Math.min(Number(item.quantity), Number(item.available_stock)),
-          cost_price: item.cost_price,
-          sale_price: item.sale_price,
-          unit: item.unit || "Unidad",
-          min_stock: Number(item.min_stock) || 0,
-          expiration_date: item.expiration_date || null,
-        })),
+        items: cartItems.map((item) => {
+          const qtyVal = Number(parseDecimalValue(getDraftNumeric(item, "quantity")).toFixed(2));
+          const salePriceVal = Number(parseDecimalValue(getDraftNumeric(item, "sale_price")).toFixed(2));
+          const minStockVal = Number(parseDecimalValue(getDraftNumeric(item, "min_stock")).toFixed(2));
+          return {
+            inventory_id: item.inventory_id || undefined,
+            product_id: item.product_id,
+            quantity: Math.min(qtyVal, Number(item.available_stock)),
+            cost_price: item.cost_price,
+            sale_price: salePriceVal,
+            unit: item.unit || "Unidad",
+            min_stock: minStockVal,
+            expiration_date: item.expiration_date || null,
+          };
+        }),
       };
 
       const movement = await createMovement(payload);
       if (movement) {
         setNotes("");
+        setDraftInputs({});
         onClose();
         onMovementCreated(movement);
       }
@@ -919,7 +1049,7 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
                             <th className="py-3 px-3">Producto</th>
                             <th className="py-3 px-2 w-32">Unidad</th>
                             <th className="py-3 px-2 w-24 text-center">Stock Mín.</th>
-                            <th className="py-3 px-2 w-32 text-center">Cantidad</th>
+                            <th className="py-3 px-2 w-44 text-center">Cantidad</th>
                             <th className="py-3 px-2 w-28 text-right">Precio Venta</th>
                             <th className="py-3 px-2 w-28 text-center">Datos Extra</th>
                             <th className="py-3 px-2 w-28 text-right">Subtotal Costo</th>
@@ -930,13 +1060,25 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
                           {cartItems.map((item) => {
                             const maxStock = item.available_stock;
                             const warehouseUnit = item.warehouse_unit || item.unit || "Unidad";
-                            const isExceeding = item.quantity > maxStock;
+                            const itemKey = getCartItemKey(item);
+                            const minStockStr = getDraftNumeric(item, "min_stock");
+                            const qtyStr = getDraftNumeric(item, "quantity");
+                            const salePriceStr = getDraftNumeric(item, "sale_price");
+                            const qtyNum = parseDecimalValue(qtyStr);
+                            const minStockNum = parseDecimalValue(minStockStr);
+                            const salePriceNum = parseDecimalValue(salePriceStr);
+
+                            const isExceeding = qtyNum > maxStock;
                             const isOutOfStock = maxStock <= 0;
-                            const itemKey =
-                              item.cart_item_id ||
-                              (item.inventory_id
-                                ? `inv_${item.inventory_id}`
-                                : `prod_${item.product_id}_${(item.warehouse_unit || item.unit || "u").trim().toLowerCase()}`);
+                            const minStockDecimalsError = hasMoreThanTwoDecimals(minStockStr);
+                            const minStockInvalid =
+                              minStockDecimalsError || !isValidTwoDecimalsNumber(minStockStr) || minStockNum < 0;
+                            const qtyDecimalsError = hasMoreThanTwoDecimals(qtyStr);
+                            const qtyInvalid =
+                              qtyDecimalsError || !isValidTwoDecimalsNumber(qtyStr) || qtyNum <= 0 || isExceeding;
+                            const salePriceDecimalsError = hasMoreThanTwoDecimals(salePriceStr);
+                            const salePriceInvalid =
+                              salePriceDecimalsError || !isValidTwoDecimalsNumber(salePriceStr) || salePriceNum < 0;
 
                             return (
                               <tr
@@ -1004,61 +1146,119 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
 
                                 {/* STOCK MÍNIMO (min_stock editable) */}
                                 <td className="py-2.5 px-2 text-center">
-                                  <input
-                                    type="number"
-                                    inputMode="decimal"
-                                    min={0}
-                                    step="any"
-                                    value={item.min_stock ?? 0}
-                                    onChange={(e) => updateMinStock(itemKey, parseFloat(e.target.value) || 0)}
-                                    className="w-20 text-center text-xs font-bold px-1.5 py-1 rounded-lg border border-default-200 bg-background focus:outline-none focus:border-primary text-foreground"
-                                    title="Stock mínimo para alertas en tienda destino"
-                                  />
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label={`Stock mínimo de ${item.product_name}`}
+                                      placeholder="0"
+                                      value={minStockStr}
+                                      onChange={(e) => handleNumericDraftChange(item, "min_stock", e.target.value)}
+                                      className={`w-20 text-center text-xs font-bold px-1.5 py-1 rounded-lg border bg-background focus:outline-none text-foreground ${
+                                        minStockInvalid
+                                          ? "border-danger focus:border-danger"
+                                          : "border-default-200 focus:border-primary"
+                                      }`}
+                                      title="Stock mínimo para alertas en tienda destino"
+                                    />
+                                    {minStockInvalid && (
+                                      <span className="text-[10px] text-danger font-medium leading-tight">
+                                        {minStockDecimalsError ? "Máx. 2 decimales" : "Valor inválido"}
+                                      </span>
+                                    )}
+                                  </div>
                                 </td>
 
-                                {/* CANTIDAD (- / + y entrada numérica) */}
+                                {/* CANTIDAD (- / + / +5 y entrada numérica flexible) */}
                                 <td className="py-2.5 px-2 text-center">
-                                  <div className="inline-flex items-center gap-1 bg-default-100 rounded-lg p-0.5 border border-default-200">
-                                    <Button
-                                      size="sm"
-                                      isIconOnly
-                                      variant="light"
-                                      className="h-6 w-6 min-w-6"
-                                      isDisabled={item.quantity <= 1}
-                                      onPress={() => updateQuantity(itemKey, Math.max(1, Number((item.quantity - 1).toFixed(3))), item.unit)}
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <div
+                                      className={`inline-flex items-center gap-0.5 bg-default-100 rounded-lg p-0.5 border ${
+                                        qtyInvalid ? "border-danger" : "border-default-200"
+                                      }`}
                                     >
-                                      <FaMinus className="text-[10px]" />
-                                    </Button>
-                                    <input
-                                      type="number"
-                                      inputMode="decimal"
-                                      min={1}
-                                      max={maxStock}
-                                      step="any"
-                                      value={item.quantity}
-                                      onChange={(e) => {
-                                        const val = parseFloat(e.target.value);
-                                        updateQuantity(itemKey, isNaN(val) ? 1 : Math.max(1, val), item.unit);
-                                      }}
-                                      onBlur={(e) => {
-                                        const val = parseFloat(e.target.value);
-                                        if (isNaN(val) || val < 1) {
-                                          updateQuantity(itemKey, 1, item.unit);
-                                        }
-                                      }}
-                                      className={`w-12 text-center text-xs font-bold bg-transparent focus:outline-none ${isExceeding ? "text-danger" : "text-foreground"
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        isIconOnly
+                                        variant="light"
+                                        aria-label={`Disminuir cantidad de ${item.product_name}`}
+                                        className="h-6 w-6 min-w-6"
+                                        isDisabled={qtyNum <= 0.01}
+                                        onPress={() => {
+                                          const nextQty = Math.max(0.01, Number((qtyNum - 1).toFixed(2)));
+                                          const nextStr = formatTwoDecimals(nextQty);
+                                          setDraftInputs((prev) => ({
+                                            ...prev,
+                                            [itemKey]: { ...prev[itemKey], quantity: nextStr },
+                                          }));
+                                          updateQuantity(itemKey, nextQty, item.unit);
+                                        }}
+                                      >
+                                        <FaMinus className="text-[10px]" />
+                                      </Button>
+                                      <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        aria-label={`Cantidad de ${item.product_name}`}
+                                        placeholder="0"
+                                        value={qtyStr}
+                                        onChange={(e) => handleNumericDraftChange(item, "quantity", e.target.value)}
+                                        className={`w-14 text-center text-xs font-bold bg-transparent focus:outline-none ${
+                                          isExceeding || qtyInvalid ? "text-danger" : "text-foreground"
                                         }`}
-                                    />
-                                    <Button
-                                      size="sm"
-                                      isIconOnly
-                                      variant="light"
-                                      className="h-6 w-6 min-w-6"
-                                      isDisabled={item.quantity >= maxStock}
-                                      onPress={() => updateQuantity(itemKey, Math.min(maxStock, Number((item.quantity + 1).toFixed(3))), item.unit)}
-                                    >
-                                      <FaPlus className="text-[10px]" />
-                                    </Button>
+                                      />
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        isIconOnly
+                                        variant="light"
+                                        aria-label={`Aumentar cantidad de ${item.product_name}`}
+                                        className="h-6 w-6 min-w-6"
+                                        isDisabled={qtyNum >= maxStock}
+                                        onPress={() => {
+                                          const nextQty = Math.min(maxStock, Number((Math.max(0, qtyNum) + 1).toFixed(2)));
+                                          const nextStr = formatTwoDecimals(nextQty);
+                                          setDraftInputs((prev) => ({
+                                            ...prev,
+                                            [itemKey]: { ...prev[itemKey], quantity: nextStr },
+                                          }));
+                                          updateQuantity(itemKey, nextQty, item.unit);
+                                        }}
+                                      >
+                                        <FaPlus className="text-[10px]" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="flat"
+                                        color="primary"
+                                        aria-label={`Aumentar 5 a ${item.product_name}`}
+                                        title="Aumentar +5"
+                                        className="h-6 px-1.5 min-w-7 text-[10px] font-bold"
+                                        isDisabled={qtyNum >= maxStock}
+                                        onPress={() => {
+                                          const nextQty = Math.min(maxStock, Number((Math.max(0, qtyNum) + 5).toFixed(2)));
+                                          const nextStr = formatTwoDecimals(nextQty);
+                                          setDraftInputs((prev) => ({
+                                            ...prev,
+                                            [itemKey]: { ...prev[itemKey], quantity: nextStr },
+                                          }));
+                                          updateQuantity(itemKey, nextQty, item.unit);
+                                        }}
+                                      >
+                                        +5
+                                      </Button>
+                                    </div>
+                                    {qtyInvalid && (
+                                      <span className="text-[10px] text-danger font-medium leading-tight">
+                                        {qtyDecimalsError
+                                          ? "Máx. 2 decimales"
+                                          : isExceeding
+                                            ? `Máx. ${maxStock}`
+                                            : "Mayor a 0"}
+                                      </span>
+                                    )}
                                   </div>
                                 </td>
 
@@ -1066,23 +1266,27 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
                                 <td className="py-2.5 px-2 text-right">
                                   <span className="text-[11px] text-default-400">Compra: </span>
                                   <span className="text-[11px] text-default-400 font-medium">{Number(item.cost_price || 0).toFixed(2)}</span>
-                                  <div className="inline-flex items-center justify-end gap-1">
-                                    <input
-                                      type="number"
-                                      inputMode="decimal"
-                                      step="0.01"
-                                      min={0}
-                                      value={item.sale_price !== undefined && item.sale_price !== null ? item.sale_price : ""}
-                                      onChange={(e) => {
-                                        const val = parseFloat(e.target.value);
-                                        updateSalePrice(itemKey, isNaN(val) ? 0 : val, item.unit);
-                                      }}
-                                      onBlur={(e) => {
-                                        const val = parseFloat(e.target.value);
-                                        updateSalePrice(itemKey, isNaN(val) ? 0 : Number(val.toFixed(2)), item.unit);
-                                      }}
-                                      className="w-20 text-right text-xs font-bold px-1.5 py-1 rounded-lg border border-default-200 bg-background focus:outline-none focus:border-primary text-foreground"
-                                    />
+                                  <div className="inline-flex flex-col items-end gap-0.5">
+                                    <div className="inline-flex items-center justify-end gap-1">
+                                      <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        aria-label={`Precio de venta de ${item.product_name}`}
+                                        placeholder="0.00"
+                                        value={salePriceStr}
+                                        onChange={(e) => handleNumericDraftChange(item, "sale_price", e.target.value)}
+                                        className={`w-20 text-right text-xs font-bold px-1.5 py-1 rounded-lg border bg-background focus:outline-none text-foreground ${
+                                          salePriceInvalid
+                                            ? "border-danger focus:border-danger"
+                                            : "border-default-200 focus:border-primary"
+                                        }`}
+                                      />
+                                    </div>
+                                    {salePriceInvalid && (
+                                      <span className="text-[10px] text-danger font-medium leading-tight">
+                                        {salePriceDecimalsError ? "Máx. 2 decimales" : "Precio inválido"}
+                                      </span>
+                                    )}
                                   </div>
                                 </td>
 
@@ -1150,7 +1354,7 @@ export const DrawerTransferCart: React.FC<DrawerTransferCartProps> = ({
 
                                 {/* SUBTOTAL COSTO */}
                                 <td className="py-2.5 px-2 text-right font-bold text-foreground">
-                                  <PriceDisplay amount={item.quantity * item.cost_price} />
+                                  <PriceDisplay amount={qtyNum * item.cost_price} />
                                 </td>
 
                                 {/* ACCIÓN: QUITAR */}
