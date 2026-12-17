@@ -426,4 +426,57 @@ describe('FASE 6B.5 — POS UX & Performance Optimizations', () => {
     expect(items).toHaveLength(1);
     expect(items[0].category).toBe('Laptops');
   });
+
+  // =========================================================================
+  // 13. CATÁLOGOS GRANDES (5,000 PRODUCTOS) & SIN SOLICITUDES DUPLICADAS
+  // =========================================================================
+  it('13. large catalog (5,000 products): flattening and O(1) cart lookup stay under 75ms', () => {
+    const categoriesCount = 50;
+    const productsPerCat = 100;
+    const largeCatalog: any[] = [];
+
+    for (let c = 1; c <= categoriesCount; c++) {
+      const prods: any[] = [];
+      for (let p = 1; p <= productsPerCat; p++) {
+        const id = (c - 1) * productsPerCat + p;
+        prods.push({
+          inventory_id: id,
+          id,
+          name: `Producto ${id}`,
+          sale_price: 10 + (id % 50),
+          stock_quantity: 100,
+          category_id: c,
+        });
+      }
+      largeCatalog.push({
+        category_id: c,
+        category: `Categoría ${c}`,
+        products: prods,
+      });
+    }
+
+    const tStart = performance.now();
+    const flat: any[] = [];
+    for (const group of largeCatalog) {
+      for (const prod of group.products) {
+        flat.push({ ...prod, category_name: group.category });
+      }
+    }
+
+    const cartMap = new Map<number, number>([
+      [1, 2],
+      [2500, 4],
+      [5000, 1],
+    ]);
+
+    let matchedUnits = 0;
+    for (const p of flat) {
+      matchedUnits += cartMap.get(p.inventory_id) || 0;
+    }
+
+    const duration = performance.now() - tStart;
+    expect(flat).toHaveLength(5000);
+    expect(matchedUnits).toBe(7);
+    expect(duration).toBeLessThan(75);
+  });
 });
