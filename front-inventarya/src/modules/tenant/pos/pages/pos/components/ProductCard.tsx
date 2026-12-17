@@ -29,6 +29,7 @@ export interface ProductCardProps {
   isJustScanned: boolean;
   canEditInventory: boolean;
   isOnline: boolean;
+  hideCategoryChip?: boolean;
   onAddToCart: (product: any) => void;
   onUpdateQty: (inventoryId: number | string, newQty: number) => void;
   onOpenEdit: (product: any) => void;
@@ -43,6 +44,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(
     isJustScanned,
     canEditInventory,
     isOnline,
+    hideCategoryChip = false,
     onAddToCart,
     onUpdateQty,
     onOpenEdit,
@@ -64,19 +66,25 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(
             onAddToCart(product);
           }
         }}
-        className={`group border transition-all duration-200 shadow-sm flex flex-col justify-between bg-background text-left ${
+        className={`group border transition-colors duration-150 motion-reduce:transition-none shadow-none sm:shadow-sm flex flex-col justify-between bg-background text-left ${
           isJustScanned
-            ? "ring-2 ring-emerald-500 scale-[1.02] border-emerald-500 bg-emerald-50/20 dark:bg-emerald-950/20"
+            ? "ring-2 ring-emerald-500 border-emerald-500 bg-emerald-50/20 dark:bg-emerald-950/20"
             : qtyInCart > 0
             ? "border-emerald-500/70 ring-1 ring-emerald-500/20"
-            : "border-default-200 hover:border-primary/50"
+            : "border-default-200 sm:hover:border-primary/50"
         } ${isOutOfStock ? "opacity-60 grayscale-[30%] cursor-not-allowed" : "cursor-pointer"}`}
       >
         {/* Imagen y Badges */}
-        <div className="relative aspect-square w-full overflow-hidden bg-default-100 flex items-center justify-center">
+        <div
+          className={`relative w-full overflow-hidden bg-default-100 flex items-center justify-center ${
+            !isOnline || !imageSrc
+              ? "h-12 sm:h-16"
+              : "aspect-[16/10] sm:aspect-square"
+          }`}
+        >
           {!isOnline || !imageSrc ? (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-default-100 text-default-400 gap-1 p-2 text-center select-none">
-              <FaBoxesStacked size={18} className="text-primary-500" />
+            <div className="w-full h-full flex items-center justify-center bg-default-100/80 text-default-400 gap-1.5 px-2 text-center select-none">
+              <FaBoxesStacked size={15} className="text-primary-500 shrink-0" />
               <span className="text-[10px] font-bold text-default-600 line-clamp-1">
                 {product.brand || getLeafCategoryName(product.category_name) || "Producto"}
               </span>
@@ -87,19 +95,20 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(
               alt={product.name}
               loading="lazy"
               decoding="async"
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              sizes="(max-width: 640px) 180px, 280px"
+              className="w-full h-full object-cover sm:group-hover:scale-105 transition-transform duration-200 motion-reduce:transition-none"
               src={getImageUrl(imageSrc)}
               fallbackSrc="/favicon.ico"
             />
           )}
 
           {/* Badges Superiores */}
-          <div className="absolute top-1.5 left-1.5 z-10 flex flex-col gap-1 items-start">
+          <div className="absolute top-1 left-1 z-10 flex flex-col gap-1 items-start">
             <Chip
               size="sm"
               variant="flat"
               color={isOutOfStock ? "danger" : isLowStock ? "warning" : "success"}
-              className="font-extrabold text-[9px] h-4.5 px-1 shadow-sm backdrop-blur-md bg-background/85"
+              className="font-extrabold text-[9px] h-4 px-1 bg-background/90 sm:shadow-sm"
             >
               {isOutOfStock ? "Agotado" : `Stock: ${stockAvailable}`}
             </Chip>
@@ -118,7 +127,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(
                     isIconOnly
                     aria-label={`Acciones para ${product.name}`}
                     variant="flat"
-                    className="h-7 w-7 min-w-7 bg-background/80 backdrop-blur-sm border border-default-200 shadow-sm"
+                    className="h-7 w-7 min-w-7 bg-background/90 border border-default-200"
                   >
                     <FaEllipsisVertical className="text-[10px] text-default-600" />
                   </Button>
@@ -153,7 +162,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(
           )}
 
           {qtyInCart > 0 && (
-            <div className="absolute bottom-1.5 right-1.5 z-10 bg-emerald-600 text-white font-black text-[10px] px-2 py-0.5 rounded-full shadow-md animate-pulse">
+            <div className="absolute bottom-1 right-1 z-10 bg-emerald-600 text-white font-black text-[10px] px-1.5 py-0.5 rounded-full">
               {qtyInCart} en caja
             </div>
           )}
@@ -162,8 +171,8 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(
         {/* Info del Producto */}
         <CardBody className="p-1.5 sm:p-2.5 flex flex-col gap-0.5 sm:gap-1 justify-between flex-1">
           <div>
-            {/* Chip de Categoría */}
-            {Boolean(getLeafCategoryName(product.category_name)) && (
+            {/* Chip de Categoría (oculto cuando ya está filtrada esa categoría) */}
+            {!hideCategoryChip && Boolean(getLeafCategoryName(product.category_name)) && (
               <div className="mb-1 flex items-center">
                 <Chip
                   size="sm"
@@ -269,7 +278,8 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(
       prev.qtyInCart === next.qtyInCart &&
       prev.isJustScanned === next.isJustScanned &&
       prev.canEditInventory === next.canEditInventory &&
-      prev.isOnline === next.isOnline
+      prev.isOnline === next.isOnline &&
+      prev.hideCategoryChip === next.hideCategoryChip
     );
   }
 );
