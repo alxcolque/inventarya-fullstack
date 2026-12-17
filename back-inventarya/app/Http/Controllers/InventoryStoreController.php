@@ -8,6 +8,7 @@ use App\Models\InventoryWarehouse;
 use App\Models\Store;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class InventoryStoreController extends Controller
 {
@@ -51,9 +52,9 @@ class InventoryStoreController extends Controller
         }
 
         $inventoryQuery = InventoryStore::with([
-            'product.category',
+            'product.category.parent',
             'product.brand',
-            'location',
+            'location.parent',
         ])
         ->where('store_id', $store->id)
         ->orderBy('created_at', 'asc')
@@ -234,24 +235,21 @@ class InventoryStoreController extends Controller
             ];
         })->values();
 
-        // ── Categorías únicas COMPLETAS de la tienda (consulta ligera sin paginación) ──
-        // Se ejecuta siempre para que los filtros del POS muestren TODAS las categorías,
-        // independientemente de qué página de productos esté cargada.
-        $allCategoriesRaw = InventoryStore::with(['product.category'])
-            ->where('store_id', $store->id)
-            ->whereHas('product.category')
+        // ── Categorías únicas COMPLETAS de la tienda (consulta SQL ligera con DISTINCT) ──
+        // Evita hidratar todos los modelos InventoryStore/Product/Category del almacén.
+        $allCategoriesRaw = DB::table('inventory_stores')
+            ->join('products', 'inventory_stores.product_id', '=', 'products.id')
+            ->join('categories', 'products.category_id', '=', 'categories.id')
+            ->where('inventory_stores.store_id', $store->id)
+            ->select('categories.id', 'categories.name', 'categories.color', 'categories.slug')
+            ->distinct()
             ->get()
-            ->map(function ($inv) {
-                $cat = $inv->product?->category;
-                return [
-                    'id'    => $cat?->id,
-                    'name'  => $this->getLeafCategoryName($cat?->name),
-                    'color' => $cat?->color ?? '#6366f1',
-                    'slug'  => $cat?->slug ?? '',
-                ];
-            })
-            ->filter(fn ($c) => !empty($c['id']))
-            ->unique('id')
+            ->map(fn ($cat) => [
+                'id'    => $cat->id,
+                'name'  => $this->getLeafCategoryName($cat->name),
+                'color' => $cat->color ?? '#6366f1',
+                'slug'  => $cat->slug ?? '',
+            ])
             ->values();
 
         // Contar productos por categoría en la página actual (para UI informativa)
