@@ -56,7 +56,7 @@ interface SettingState {
 }
 
 interface Actions {
-  getSystemData: () => Promise<void>;
+  getSystemData: (force?: boolean) => Promise<void>;
   getSettings: (id?: number) => Promise<IListSettings | null>;
   updateSettings: (payload: Partial<IUpdateSettingPayload> | FormData) => Promise<boolean>;
   updatedSetting: (
@@ -72,6 +72,10 @@ interface Actions {
   ) => Promise<void>;
 }
 
+let systemDataInFlight: Promise<void> | null = null;
+let systemDataFetchedAt = 0;
+const SYSTEM_DATA_CACHE_TTL_MS = 60_000;
+
 export const useSettingStore = create<SettingState & Actions>((set, get) => ({
   setting: null,
   settings: [],
@@ -79,89 +83,106 @@ export const useSettingStore = create<SettingState & Actions>((set, get) => ({
   isLoading: false,
   isSaving: false,
 
-  getSystemData: async () => {
-    try {
-      const { data } = await tenantApi.get<{
-        setting?: IListSettings;
-        tenant?: {
-          id: string;
-          name: string;
-          slug: string;
-          domain?: string | null;
-        } | null;
-        branding?: {
-          name?: string;
-          business_name?: string;
-          logo?: string | null;
-          favicon?: string | null;
-          primary_color?: string;
-          theme?: string;
-        } | null;
-      }>('/system-data');
+  getSystemData: async (force = false) => {
+    const now = Date.now();
+    if (!force && get().setting && now - systemDataFetchedAt < SYSTEM_DATA_CACHE_TTL_MS) {
+      return;
+    }
+    if (systemDataInFlight) {
+      return systemDataInFlight;
+    }
 
-      if (data?.setting || data?.branding || data?.tenant) {
-        const item: IListSettings = {
-          ...defaultCompany,
-          ...(data.setting || {}),
-        };
+    systemDataInFlight = (async () => {
+      try {
+        const { data } = await tenantApi.get<{
+          setting?: IListSettings;
+          tenant?: {
+            id: string;
+            name: string;
+            slug: string;
+            domain?: string | null;
+          } | null;
+          branding?: {
+            name?: string;
+            business_name?: string;
+            logo?: string | null;
+            favicon?: string | null;
+            primary_color?: string;
+            theme?: string;
+          } | null;
+        }>('/system-data');
 
-        const resolvedName =
-          data.branding?.business_name ||
-          data.branding?.name ||
-          data.tenant?.name ||
-          data.setting?.business_name ||
-          data.setting?.name;
+        if (data?.setting || data?.branding || data?.tenant) {
+          const item: IListSettings = {
+            ...defaultCompany,
+            ...(data.setting || {}),
+          };
 
-        if (resolvedName && resolvedName !== 'Inventarya Sucursal') {
-          item.business_name = resolvedName;
-          item.name = resolvedName;
-        } else if (item.business_name && item.business_name !== 'Inventarya Sucursal') {
-          item.name = item.business_name;
-        } else if (item.name && item.name !== 'Inventarya Sucursal') {
-          item.business_name = item.name;
-        }
+          const resolvedName =
+            data.branding?.business_name ||
+            data.branding?.name ||
+            data.tenant?.name ||
+            data.setting?.business_name ||
+            data.setting?.name;
 
-        // Logo resolution: prefer branding logo, filter out fake /logo.png
-        if (data.branding && 'logo' in data.branding) {
-          item.logo = data.branding.logo || '';
-        } else if (item.logo === '/logo.png' || item.logo === 'logo.png') {
-          item.logo = '';
-        }
-
-        if (data.branding?.favicon) {
-          item.favicon = data.branding.favicon;
-        }
-
-        if (typeof document !== 'undefined') {
-          if (item.business_name && item.business_name !== 'Inventarya Sucursal') {
-            document.title = `${item.business_name} | Portal`;
+          if (resolvedName && resolvedName !== 'Inventarya Sucursal') {
+            item.business_name = resolvedName;
+            item.name = resolvedName;
+          } else if (item.business_name && item.business_name !== 'Inventarya Sucursal') {
+            item.name = item.business_name;
+          } else if (item.name && item.name !== 'Inventarya Sucursal') {
+            item.business_name = item.name;
           }
-          if (item.favicon) {
-            const faviconLink = document.querySelector("link[rel~='icon']") as HTMLLinkElement;
-            if (faviconLink) {
-              faviconLink.href = item.favicon;
+
+          // Logo resolution: prefer branding logo, filter out fake /logo.png
+          if (data.branding && 'logo' in data.branding) {
+            item.logo = data.branding.logo || '';
+          } else if (item.logo === '/logo.png' || item.logo === 'logo.png') {
+            item.logo = '';
+          }
+
+          if (data.branding?.favicon) {
+            item.favicon = data.branding.favicon;
+          }
+
+          if (typeof document !== 'undefined') {
+            if (item.business_name && item.business_name !== 'Inventarya Sucursal') {
+              document.title = `${item.business_name} | Portal`;
+            }
+            if (item.favicon) {
+              const faviconLink = document.querySelector("link[rel~='icon']") as HTMLLinkElement;
+              if (faviconLink) {
+                faviconLink.href = item.favicon;
+              }
             }
           }
-        }
 
-        if (item.currency) {
-          useCurrencyStore.getState().setCurrency(item.currency);
-        }
+          if (item.currency) {
+            useCurrencyStore.getState().setCurrency(item.currency);
+          }
 
-        if (data.branding?.primary_color) {
-          item.primary_color = data.branding.primary_color;
-        }
-        if (item.primary_color) {
-          applyPrimaryColorTheme(item.primary_color);
-        }
+          if (data.branding?.primary_color) {
+            item.primary_color = data.branding.primary_color;
+          }
+          if (item.primary_color) {
+            applyPrimaryColorTheme(item.primary_color);
+          }
 
-        set({ systemData: item, setting: item });
-        return;
+          systemDataFetchedAt = Date.now();
+          set({ systemData: item, setting: item });
+          return;
+        }
+      } catch {
+        // fallback
+      } finally {
+        systemDataInFlight = null;
       }
-    } catch {
-      // fallback
-    }
-    set({ systemData: defaultCompany });
+      if (!get().setting) {
+        set({ systemData: defaultCompany });
+      }
+    })();
+
+    return systemDataInFlight;
   },
 
   getSettings: async (_id?: number) => {

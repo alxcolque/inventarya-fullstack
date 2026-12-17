@@ -20,11 +20,31 @@ export interface CatalogFreshnessInfo {
 
 export interface UseOfflineSalesStatusOptions {
   storeSlug?: string;
+  includeDetails?: boolean;
   onSyncComplete?: () => void;
 }
 
-export function useOfflineSalesStatus({ storeSlug, onSyncComplete }: UseOfflineSalesStatusOptions = {}) {
+interface OfflineSalesCounts {
+  pendingCount: number;
+  syncingCount: number;
+  conflictCount: number;
+  reconciliationCount: number;
+}
+
+const EMPTY_COUNTS: OfflineSalesCounts = {
+  pendingCount: 0,
+  syncingCount: 0,
+  conflictCount: 0,
+  reconciliationCount: 0,
+};
+
+export function useOfflineSalesStatus({
+  storeSlug,
+  includeDetails = true,
+  onSyncComplete,
+}: UseOfflineSalesStatusOptions = {}) {
   const [sales, setSales] = useState<PosPendingSale[]>([]);
+  const [counts, setCounts] = useState<OfflineSalesCounts>(EMPTY_COUNTS);
   const [catalogMeta, setCatalogMeta] = useState<PosCatalogMeta | null>(null);
   const [isRefreshingCatalog, setIsRefreshingCatalog] = useState(false);
   const isRefreshingCatalogRef = useRef(false);
@@ -45,23 +65,65 @@ export function useOfflineSalesStatus({ storeSlug, onSyncComplete }: UseOfflineS
     },
   });
 
-  // Carga reactiva y aislada de ventas y metadata desde IndexedDB (Sección 25, 26, 33)
+  // Carga reactiva y aislada de ventas y metadata desde IndexedDB usando índices (Sección 19, 25, 26, 33)
   const loadSalesAndMeta = useCallback(async () => {
     try {
       const tenantKey = getTenantSlug();
-      let allSales = await posDb.pos_pending_sales.toArray();
+      let scopedSales: PosPendingSale[];
+
+      if (storeSlug) {
+        scopedSales = await posDb.pos_pending_sales
+          .where('store_slug')
+          .equals(storeSlug)
+          .toArray();
+      } else if (tenantKey) {
+        scopedSales = await posDb.pos_pending_sales
+          .where('tenant_key')
+          .equals(tenantKey)
+          .toArray();
+      } else {
+        scopedSales = await posDb.pos_pending_sales.toArray();
+      }
 
       // Aislamiento estricto por tenant y store (Sección 25)
       if (tenantKey) {
-        allSales = allSales.filter((s) => s.tenant_key === tenantKey);
+        scopedSales = scopedSales.filter((s) => s.tenant_key === tenantKey);
       }
       if (storeSlug) {
-        allSales = allSales.filter((s) => s.store_slug === storeSlug);
+        scopedSales = scopedSales.filter((s) => s.store_slug === storeSlug);
       }
 
-      // Ordenar cronológicamente (más recientes primero)
-      allSales.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-      setSales(allSales);
+      let pending = 0;
+      let syncing = 0;
+      let conflict = 0;
+      let reconciliation = 0;
+
+      for (const s of scopedSales) {
+        if (s.status === 'pending' && s.last_error_code !== 'LOCAL_RECONCILIATION_FAILED') {
+          pending++;
+        } else if (s.status === 'syncing') {
+          syncing++;
+        } else if (s.status === 'conflict') {
+          conflict++;
+        }
+        if (s.server_accepted === true && s.last_error_code === 'LOCAL_RECONCILIATION_FAILED') {
+          reconciliation++;
+        }
+      }
+
+      setCounts({
+        pendingCount: pending,
+        syncingCount: syncing,
+        conflictCount: conflict,
+        reconciliationCount: reconciliation,
+      });
+
+      if (includeDetails) {
+        scopedSales.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+        setSales(scopedSales);
+      } else {
+        setSales((prev) => (prev.length > 0 ? [] : prev));
+      }
 
       // Cargar metadata de catálogo
       if (storeSlug) {
@@ -71,7 +133,7 @@ export function useOfflineSalesStatus({ storeSlug, onSyncComplete }: UseOfflineS
     } catch (err) {
       console.error('[useOfflineSalesStatus] Error al cargar ventas offline:', err);
     }
-  }, [storeSlug]);
+  }, [storeSlug, includeDetails]);
 
   useEffect(() => {
     loadSalesAndMeta();
@@ -92,18 +154,7 @@ export function useOfflineSalesStatus({ storeSlug, onSyncComplete }: UseOfflineS
   }, [loadSalesAndMeta]);
 
   // Derivación de contadores centralizados (Sección 27)
-  const pendingCount = sales.filter(
-    (s) => s.status === 'pending' && s.last_error_code !== 'LOCAL_RECONCILIATION_FAILED'
-  ).length;
-
-  const syncingCount = sales.filter((s) => s.status === 'syncing').length;
-
-  const conflictCount = sales.filter((s) => s.status === 'conflict').length;
-
-  const reconciliationCount = sales.filter(
-    (s) => s.server_accepted === true && s.last_error_code === 'LOCAL_RECONCILIATION_FAILED'
-  ).length;
-
+  const { pendingCount, syncingCount, conflictCount, reconciliationCount } = counts;
   const totalAttention = conflictCount + reconciliationCount;
 
   // Derivación de frescura de catálogo (Sección 20 y 24)
