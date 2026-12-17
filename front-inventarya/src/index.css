@@ -3,6 +3,10 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --pos-bottom-nav-height: 54px;
+}
+
 html,
 body {
   padding: 0;
@@ -14,6 +18,7 @@ body {
 }
 
 @layer utilities {
+
   /* ==========================================================================
      SCROLL INVISIBLE UNIVERSAL (PC Y CELULAR)
      Oculta completamente la barra de scroll en Chrome, Edge, Safari, Firefox,
@@ -59,9 +64,12 @@ body {
   .scrollbar-none,
   [data-sidebar-body],
   [data-sidebar-scroll] {
-    -ms-overflow-style: none !important; /* IE y Edge Legacy */
-    scrollbar-width: none !important;    /* Firefox */
-    -webkit-overflow-scrolling: touch !important; /* Momentum scroll suave en iOS/Android */
+    -ms-overflow-style: none !important;
+    /* IE y Edge Legacy */
+    scrollbar-width: none !important;
+    /* Firefox */
+    -webkit-overflow-scrolling: touch !important;
+    /* Momentum scroll suave en iOS/Android */
   }
 }
 
@@ -86,4 +94,4 @@ div[data-slot="menu"],
 div[data-slot="listbox"],
 [data-overlay-container="true"] {
   z-index: 1050 !important;
-}
+}

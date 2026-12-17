@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Navbar,
@@ -11,21 +11,23 @@ import { UserDropdown } from '@/components/navbar/user-dropdown';
 import { NotificationCenter } from '@/components/notifications/notification-center';
 import { useOfflineSalesStatus } from '@/modules/tenant/pos/offline/hooks/useOfflineSalesStatus';
 import { OfflineStatusIndicator } from '@/modules/tenant/pos/offline/components/OfflineStatusIndicator';
-import { OfflineSalesPanel } from '@/modules/tenant/pos/offline/components/OfflineSalesPanel';
 import { useSettingStore } from '@/modules/tenant/settings/store/settings/settings.store';
 import { useShopsStore } from '@/modules/tenant/pos/store/shops/shops.store';
 import { getImageUrl } from '@/utils';
-import { getTenantSlug } from '@/utils/tenant';
 import { AppLogo, INVENTARYA_LOGO_PATH } from '@/components/branding/AppLogo';
 import { LuReceipt } from 'react-icons/lu';
 
+const OfflineSalesPanel = lazy(() =>
+  import('@/modules/tenant/pos/offline/components/OfflineSalesPanel').then((m) => ({
+    default: m.OfflineSalesPanel,
+  }))
+);
+
 /**
- * PosNavbar — Barra de navegación exclusiva para Punto de Venta (POS).
- * 
- * - Sin sidebar ni elementos innecesarios.
- * - Logo foto con nombre de tienda y estado de conectividad interactivo (Fase 6B.4D).
- * - Centro de notificaciones desplegable con scroll.
- * - Perfil con cambiar de sucursal (/tienda) y panel "Administrar" según rol.
+ * PosNavbar — Barra de navegación compacta para Punto de Venta (POS).
+ *
+ * - En celular (~48px): logo 28px, nombre truncado con CSS, punto de estado, notificaciones y perfil.
+ * - Sin desbordamiento horizontal en 320px.
  */
 export const PosNavbar: React.FC = () => {
   const navigate = useNavigate();
@@ -40,17 +42,6 @@ export const PosNavbar: React.FC = () => {
   useEffect(() => {
     getSystemData();
   }, [getSystemData]);
-
-  const tenantSlug = getTenantSlug();
-  const brandName = useMemo(() => {
-    if (company?.business_name && company.business_name !== 'Inventarya Sucursal') {
-      return company.business_name;
-    }
-    if (company?.name && company.name !== 'Inventarya Sucursal') {
-      return company.name;
-    }
-    return tenantSlug || company?.business_name || 'Inventarya POS';
-  }, [company, tenantSlug]);
 
   const brandLogo = useMemo(() => {
     if (currentShop?.front_image) {
@@ -67,15 +58,9 @@ export const PosNavbar: React.FC = () => {
     return INVENTARYA_LOGO_PATH;
   }, [currentShop, company]);
 
-  const storeDisplayName = currentShop?.name || "Inventarya";
-  const truncatedStoreName = useMemo(() => {
-    if (!storeDisplayName) return 'Punto de Venta';
-    return storeDisplayName.length > 15
-      ? `${storeDisplayName.slice(0, 15)}...`
-      : storeDisplayName;
-  }, [storeDisplayName]);
+  const storeDisplayName = currentShop?.name || 'Inventarya';
 
-  // Hook central de conectividad y ventas offline (Fase 6B.4D)
+  // Solo cargar detalles completos de ventas offline cuando el panel esté abierto
   const {
     sales: offlineSales,
     pendingCount,
@@ -89,6 +74,7 @@ export const PosNavbar: React.FC = () => {
     refreshCatalog,
   } = useOfflineSalesStatus({
     storeSlug: currentShop?.slug,
+    includeDetails: isPanelOpen,
   });
 
   const isSaleView = location.pathname.includes('/ventas') || location.search.includes('tab=ventas');
@@ -103,17 +89,9 @@ export const PosNavbar: React.FC = () => {
     }
 
     if (isSaleView) {
-      if (targetSlug) {
-        navigate(`/tienda/${targetSlug}`);
-      } else {
-        navigate('/tienda');
-      }
+      navigate(targetSlug ? `/tienda/${targetSlug}` : '/tienda');
     } else {
-      if (targetSlug) {
-        navigate(`/tienda/${targetSlug}/ventas`);
-      } else {
-        navigate('/tienda');
-      }
+      navigate(targetSlug ? `/tienda/${targetSlug}/ventas` : '/tienda');
     }
   };
 
@@ -122,19 +100,18 @@ export const PosNavbar: React.FC = () => {
       <Navbar
         isBordered
         maxWidth="full"
-        className="w-full bg-background/90 backdrop-blur-md border-b border-divider h-16 shrink-0"
-        classNames={{ wrapper: 'w-full max-w-full px-3 sm:px-6' }}
+        className="w-full bg-background/95 backdrop-blur-sm border-b border-divider h-12 lg:h-16 shrink-0"
+        classNames={{
+          wrapper: 'w-full max-w-full px-2 sm:px-4 lg:px-6 h-12 lg:h-16 gap-1.5',
+        }}
       >
-        {/* 1. Logo y nombre de la tienda + Indicador de conectividad */}
-        <NavbarContent justify="start" className="gap-3">
+        {/* 1. Logo + Nombre sucursal (CSS truncate) + Punto de estado */}
+        <NavbarContent justify="start" className="min-w-0 flex-1 gap-1.5 sm:gap-2.5">
           <NavbarBrand
-            className="cursor-pointer hover:opacity-90 transition-opacity gap-3 flex items-center"
-            onClick={() => {
-              navigate('/tienda');
-            }}
+            className="cursor-pointer hover:opacity-90 transition-opacity gap-2 flex items-center min-w-0 flex-1"
+            onClick={() => navigate('/tienda')}
           >
-            {/* Logo con aspecto de foto profesional */}
-            <div className="relative w-10 h-10 rounded-xl overflow-hidden shadow-sm border border-default-200/80 dark:border-default-100 bg-default-100 flex items-center justify-center shrink-0">
+            <div className="relative w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl overflow-hidden border border-default-200/80 dark:border-default-100 bg-default-100 flex items-center justify-center shrink-0">
               <AppLogo
                 src={brandLogo}
                 alt={storeDisplayName}
@@ -143,19 +120,18 @@ export const PosNavbar: React.FC = () => {
               />
             </div>
 
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1 sm:gap-2 flex-1">
               <span
-                className="font-extrabold text-sm sm:text-base text-foreground tracking-tight leading-tight truncate max-w-[140px] sm:max-w-[200px]"
+                className="font-extrabold text-xs sm:text-sm lg:text-base text-foreground tracking-tight leading-tight truncate block min-w-0"
                 title={storeDisplayName}
               >
-                {truncatedStoreName}
+                {storeDisplayName}
               </span>
 
-              {/* Indicador de Conectividad Interactivo (Fase 6B.4D - Secciones 5 y 6) */}
               <div
+                className="shrink-0"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setIsPanelOpen(true);
                 }}
               >
                 <OfflineStatusIndicator
@@ -171,66 +147,66 @@ export const PosNavbar: React.FC = () => {
           </NavbarBrand>
         </NavbarContent>
 
-        {/* Derecha: Menú Ventas (Modo PC >= 1024px), Notificaciones y Perfil */}
-        <NavbarContent justify="end" className="w-fit gap-2 sm:gap-3">
-          {/* Menú Ventas exclusivo para modo PC (>= 1024px) */}
+        {/* Derecha: Ventas (PC >= 1024px), Notificaciones y Perfil */}
+        <NavbarContent justify="end" className="w-fit shrink-0 gap-1 sm:gap-2">
           <div className="hidden lg:flex items-center">
             <Tooltip
-              content={isSaleView ? "Volver al Punto de Venta (Caja)" : "Ver Historial y Reportes de Ventas"}
+              content={isSaleView ? 'Volver al Punto de Venta (Caja)' : 'Ver Historial y Reportes de Ventas'}
               delay={250}
               closeDelay={0}
             >
               <Button
                 size="sm"
-                variant={isSaleView ? "solid" : "flat"}
-                color={isSaleView ? "primary" : "default"}
+                variant={isSaleView ? 'solid' : 'flat'}
+                color={isSaleView ? 'primary' : 'default'}
                 startContent={
                   <LuReceipt
                     size={16}
-                    className={isSaleView ? "text-primary-foreground" : "text-primary"}
+                    className={isSaleView ? 'text-primary-foreground' : 'text-primary'}
                   />
                 }
                 onPress={handleToggleSales}
-                className={`font-bold text-xs sm:text-sm px-3.5 h-9 rounded-xl border transition-all ${isSaleView
-                  ? "border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25"
-                  : "border-divider bg-default-100/80 hover:bg-default-200/80 text-foreground"
-                  }`}
+                className={`font-bold text-xs sm:text-sm px-3.5 h-9 rounded-xl border transition-colors ${
+                  isSaleView
+                    ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25'
+                    : 'border-divider bg-default-100/80 hover:bg-default-200/80 text-foreground'
+                }`}
               >
                 Ventas
               </Button>
             </Tooltip>
           </div>
 
-          {/* Notificaciones con scroll */}
-          <div className="flex items-center">
+          <div className="flex items-center shrink-0">
             <NotificationCenter />
           </div>
 
-          {/* Perfil de usuario (Administrar / Cambiar Sucursal a /tienda / Modo Oscuro / Salir) */}
-          <div className="flex items-center">
+          <div className="flex items-center shrink-0">
             <UserDropdown />
           </div>
         </NavbarContent>
       </Navbar>
 
-      {/* Panel de Ventas Pendientes activable desde la barra superior */}
-      <OfflineSalesPanel
-        isOpen={isPanelOpen}
-        onClose={() => setIsPanelOpen(false)}
-        sales={offlineSales}
-        pendingCount={pendingCount}
-        totalAttention={totalAttention}
-        isSyncing={isSyncing}
-        storeSlug={currentShop?.slug}
-        storeName={currentShop?.name}
-        hasDeficit={catalogFreshness.hasDeficit}
-        deficitCount={catalogFreshness.deficitCount}
-        onSyncPendingSales={syncPendingSales}
-        onRetrySale={retrySale}
-        onRetryLocal={retryLocalReconciliation}
-        onRefreshCatalog={refreshCatalog}
-      />
+      {isPanelOpen && (
+        <Suspense fallback={null}>
+          <OfflineSalesPanel
+            isOpen={isPanelOpen}
+            onClose={() => setIsPanelOpen(false)}
+            sales={offlineSales}
+            pendingCount={pendingCount}
+            totalAttention={totalAttention}
+            isSyncing={isSyncing}
+            storeSlug={currentShop?.slug}
+            storeName={currentShop?.name}
+            hasDeficit={catalogFreshness.hasDeficit}
+            deficitCount={catalogFreshness.deficitCount}
+            onSyncPendingSales={syncPendingSales}
+            onRetrySale={retrySale}
+            onRetryLocal={retryLocalReconciliation}
+            onRefreshCatalog={refreshCatalog}
+          />
+        </Suspense>
+      )}
     </>
   );
 };
-

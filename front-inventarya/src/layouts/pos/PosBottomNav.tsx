@@ -65,17 +65,17 @@ export const PosBottomNav: React.FC = () => {
   };
 
   return (
-    <nav className="lg:hidden fixed inset-x-0 bottom-0 z-50 border-t border-divider bg-background/95 backdrop-blur-xl shadow-2xl pb-[env(safe-area-inset-bottom)]">
-      <div className="grid grid-cols-4 h-16 items-center px-1">
+    <nav className="lg:hidden fixed inset-x-0 bottom-0 z-50 border-t border-divider bg-background/95 backdrop-blur-md shadow-md pb-[env(safe-area-inset-bottom)]">
+      <div className="grid grid-cols-4 h-[var(--pos-bottom-nav-height,54px)] items-center px-1">
         {/* 1. Inicio / Caja POS */}
         <Button
           variant="light"
           onPress={handleGoToCaja}
-          className={`h-full min-w-0 rounded-none flex-col gap-1 text-[10px] transition-colors ${
+          className={`h-full min-h-[44px] min-w-0 rounded-none flex-col gap-0.5 text-[10px] leading-none transition-colors ${
             isCaja ? "text-primary font-bold" : "text-default-500"
           }`}
         >
-          <FaStore className="text-lg shrink-0" />
+          <FaStore className="text-base shrink-0" />
           <span>Inicio</span>
         </Button>
 
@@ -83,11 +83,11 @@ export const PosBottomNav: React.FC = () => {
         <Button
           variant="light"
           onPress={handleGoToVentas}
-          className={`h-full min-w-0 rounded-none flex-col gap-1 text-[10px] transition-colors ${
+          className={`h-full min-h-[44px] min-w-0 rounded-none flex-col gap-0.5 text-[10px] leading-none transition-colors ${
             isVentas ? "text-primary font-bold" : "text-default-500"
           }`}
         >
-          <FaReceipt className="text-lg shrink-0" />
+          <FaReceipt className="text-base shrink-0" />
           <span>Ventas</span>
         </Button>
 
@@ -95,11 +95,11 @@ export const PosBottomNav: React.FC = () => {
         <Button
           variant="light"
           onPress={handleOpenCart}
-          className="h-full min-w-0 rounded-none flex-col gap-1 text-[10px] text-default-500 relative transition-colors"
+          className="h-full min-h-[44px] min-w-0 rounded-none flex-col gap-0.5 text-[10px] leading-none text-default-500 relative transition-colors"
         >
-          <FaCartShopping className="text-lg shrink-0" />
+          <FaCartShopping className="text-base shrink-0" />
           {totalUnits > 0 && (
-            <span className="absolute top-1.5 left-1/2 ml-2 bg-danger text-white rounded-full min-w-4 h-4 px-1 text-[9px] flex items-center justify-center font-bold shadow-sm">
+            <span className="absolute top-1 left-1/2 ml-2 bg-danger text-white rounded-full min-w-4 h-4 px-1 text-[9px] flex items-center justify-center font-bold">
               {totalUnits}
             </span>
           )}
@@ -110,11 +110,11 @@ export const PosBottomNav: React.FC = () => {
         <Button
           variant="light"
           onPress={handleGoToTiendas}
-          className={`h-full min-w-0 rounded-none flex-col gap-1 text-[10px] transition-colors ${
+          className={`h-full min-h-[44px] min-w-0 rounded-none flex-col gap-0.5 text-[10px] leading-none transition-colors ${
             isTiendasList ? "text-primary font-bold" : "text-default-500"
           }`}
         >
-          <FaHouse className="text-lg shrink-0" />
+          <FaHouse className="text-base shrink-0" />
           <span>Tiendas</span>
         </Button>
       </div>

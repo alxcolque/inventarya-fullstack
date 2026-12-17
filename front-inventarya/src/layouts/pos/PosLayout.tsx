@@ -20,7 +20,7 @@ export const PosLayout: React.FC = () => {
         <PosNavbar />
         <main
           id="pos-main"
-          className="flex-1 w-full overflow-y-auto overflow-x-hidden px-2 sm:px-3 pt-1 sm:pt-1.5 pb-24 lg:pb-3 min-h-0 flex flex-col touch-pan-y"
+          className="flex-1 w-full overflow-y-auto overflow-x-hidden px-2 sm:px-3 pt-1 sm:pt-1.5 pb-[calc(var(--pos-bottom-nav-height,54px)+env(safe-area-inset-bottom,0px)+8px)] lg:pb-3 min-h-0 flex flex-col touch-pan-y"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           <Outlet />
